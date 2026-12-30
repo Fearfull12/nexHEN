@@ -111,6 +111,7 @@ Every release of nexHEN, newest first. Each version is split into changes for bo
 
 #### Toolbox fixes
 
+- **Turn Off Instead of Rest Mode** shows its saved state. It always looked off when the page opened, so pressing it to turn it on turned it off when it was already on.
 - **Fan Target** and the **Game Overlay** colors save the value you pick. Before, the slider moved but went back to the old value when you left the page. ([#150](https://github.com/ItsJokerZz/nexHEN/issues/150), [#149](https://github.com/ItsJokerZz/nexHEN/issues/149))
 - A slider value that couldn't be saved is no longer treated as saved, so the next save tries it again. ([#172](https://github.com/ItsJokerZz/nexHEN/pull/172))
 - **Fan Target** is put back when the console goes back to its own 91 °C. Before, nexHEN took that for another app's choice and saved it over yours. **Reset Fan Target** now goes to 91 °C too, instead of 95 °C. ([#150](https://github.com/ItsJokerZz/nexHEN/issues/150))
