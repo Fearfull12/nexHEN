@@ -1366,10 +1366,36 @@ static void handle_conn(int c) {
 static pthread_t worker, listener;
 static bool worker_started = false, listener_started = false;
 
+// PlayStation revokes INADDR_ANY sockets with errno 0xA3 (0x800200A3) during
+// rest mode or network interface changes.
+constexpr int revoked_socket_errno = 0xA3;
+constexpr int64_t listener_healthy_ms = 2000;
+constexpr unsigned listener_backoff_min_s = 1;
+constexpr unsigned listener_backoff_max_s = 5;
+
+static bool listener_lost_error(int error) {
+  return error == EBADF || error == ENOTSOCK || error == EINVAL ||
+         error == ENETDOWN || error == ENETRESET ||
+         error == revoked_socket_errno;
+}
+
+static void wait_interruptible(unsigned seconds) {
+  for (unsigned step = 0; step < seconds * 4 && !stopping; ++step)
+    usleep(250000);
+}
+
 static void *listener_thread(void *) {
   bool complained = false;
+  bool announced = false;
+  bool lost_logged = false;
+  unsigned backoff = listener_backoff_min_s;
 
   while (!stopping) {
+    if (rest_active()) {
+      usleep(250000);
+      continue;
+    }
+
     int s = listen_on(INADDR_ANY, server_port, 8);
 
     if (s < 0) {
@@ -1379,54 +1405,122 @@ static void *listener_thread(void *) {
         complained = true;
       }
 
-      sleep(1);
+      wait_interruptible(backoff);
+      backoff = std::min(backoff * 2, listener_backoff_max_s);
       continue;
     }
 
     complained = false;
-    hen_log(PASS, "[PKG] Listening on port %u", server_port);
 
+    if (!announced) {
+      hen_log(PASS, "[PKG] Listening on port %u", server_port);
+      announced = true;
+    }
+
+    const int64_t opened_at = uptime_ms();
+    bool healthy = false;
+    bool paused_for_rest = false;
     unsigned failures = 0;
+    int error = 0;
+    short revents = 0;
+
+    auto mark_healthy = [&]() {
+      if (healthy)
+        return;
+
+      healthy = true;
+      backoff = listener_backoff_min_s;
+
+      if (lost_logged) {
+        hen_log(PASS, "[PKG] Listener restored on port %u", server_port);
+        lost_logged = false;
+      }
+    };
 
     while (!stopping) {
+      if (rest_active()) {
+        paused_for_rest = true;
+        break;
+      }
+
       pollfd p{s, POLLIN, 0};
       int rc = poll(&p, 1, 250);
 
-      if (rc < 0 && errno != EINTR)
-        break;
+      if (rc < 0) {
+        if (errno == EINTR)
+          continue;
 
-      if (rc <= 0)
+        error = errno;
+        break;
+      }
+
+      if (rc == 0) {
+        if (!healthy && uptime_ms() - opened_at >= listener_healthy_ms)
+          mark_healthy();
+
         continue;
+      }
 
-      if (!(p.revents & POLLIN))
+      if (!(p.revents & POLLIN)) {
+        socklen_t len = sizeof(error);
+
+        if (getsockopt(s, SOL_SOCKET, SO_ERROR, &error, &len) < 0)
+          error = errno;
+
+        revents = p.revents;
         break;
+      }
 
       int c = accept(s, nullptr, nullptr);
 
       if (c >= 0) {
         failures = 0;
+        mark_healthy();
         handle_conn(c);
 
         continue;
       }
 
-      if (errno == EINTR || errno == ECONNABORTED)
-        continue;
+      error = errno;
 
-      if (++failures >= 3)
+      if (error == EINTR || error == ECONNABORTED) {
+        error = 0;
+        continue;
+      }
+
+      if (listener_lost_error(error) || ++failures >= 3)
         break;
 
       usleep(100000);
     }
 
-    int error = errno;
-
     close(s);
 
     if (!stopping) {
-      hen_log(ERROR, "[PKG] The listener on %u was lost (%s); reopening",
-              server_port, sce_error(error).c_str());
-      sleep(1);
+      if (paused_for_rest || rest_active()) {
+        if (!lost_logged) {
+          hen_log(INFO, "[PKG] Pausing listener on %u during rest mode",
+                  server_port);
+          lost_logged = true;
+        }
+
+        backoff = listener_backoff_min_s;
+      } else {
+        if (!lost_logged) {
+          if (error)
+            hen_log(ERROR, "[PKG] The listener on %u was lost (%s); reopening",
+                    server_port, sce_error(error).c_str());
+          else
+            hen_log(ERROR,
+                    "[PKG] The listener on %u closed (events 0x%x); reopening",
+                    server_port, (unsigned)(unsigned short)revents);
+
+          lost_logged = true;
+        }
+
+        wait_interruptible(backoff);
+        backoff = std::min(backoff * 2, listener_backoff_max_s);
+      }
     }
   }
 
