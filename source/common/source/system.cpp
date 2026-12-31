@@ -77,7 +77,7 @@ static bool kernel_heap_pointer(unsigned long value, unsigned long anchor) {
 
 static size_t kernel_page_read(unsigned long address, void *buffer,
                                size_t size) {
-  const size_t room = 0x1000 - (address & 0xfff);
+  const size_t room = 0x4000 - (address & 0x3fff);
   const size_t count = size < room ? size : room;
 
   return kernel_copyout(address, buffer, count) ? 0 : count;
