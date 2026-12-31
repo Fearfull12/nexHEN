@@ -766,41 +766,70 @@ static bool open_range(pid_t pid, const process_mapping &range) {
          !kernel_set_vmem_protection(pid, range.start, size, now | PROT_READ);
 }
 
+static bool hidden_code(const process_mapping &range) {
+  return (range.protection & access_bits) == PROT_EXEC;
+}
+
+static bool console_locks_code() {
+  static std::atomic<int> state = 0;
+
+  if (!state) {
+    const pid_t shell = find_proc_by_name("SceShellUI");
+    size_t readable = 0;
+    bool refused = false;
+
+    for (const process_mapping &range : process_mappings(shell)) {
+      if (!hidden_code(range))
+        continue;
+
+      if ((refused = code_locked(shell, range, range.end - range.start)))
+        break;
+
+      readable++;
+    }
+
+    if (process_mappings(shell).empty() || (!refused && !readable))
+      return false;
+
+    state = refused ? 1 : -1;
+    hen_log(INFO, "[Plugins] This console %s its code (%zu part(s) readable)",
+            refused ? "locks" : "does not lock", readable);
+  }
+
+  return state > 0;
+}
+
 void open_game_code(pid_t pid) {
   const uint64_t started = uptime_ms();
-  size_t opened = 0, locked = 0;
-  bool finished = false;
+  size_t opened = 0;
+  bool finished = false, locked = console_locks_code();
 
-  for (int attempt = 0; attempt < code_open_tries && !finished; attempt++) {
+  for (int attempt = 0; attempt < code_open_tries && !finished && !locked;
+       attempt++) {
     std::vector<process_mapping> ranges = process_mappings(pid);
     const bool listed = !ranges.empty();
 
-    std::erase_if(ranges, [](const process_mapping &range) {
-      return (range.protection & access_bits) != PROT_EXEC;
-    });
-
-    locked = std::erase_if(ranges, [&](const process_mapping &range) {
+    std::erase_if(ranges, std::not_fn(hidden_code));
+    locked = std::ranges::any_of(ranges, [&](const process_mapping &range) {
       return code_locked(pid, range, code_probe_step);
     });
-
-    if (locked)
-      locked += std::erase_if(ranges, [&](const process_mapping &range) {
-        return code_locked(pid, range, stub_page);
-      });
-
     finished = listed && ranges.empty();
 
-    for (const process_mapping &range : ranges)
-      opened += open_range(pid, range);
+    if (!locked)
+      for (const process_mapping &range : ranges)
+        opened += open_range(pid, range);
   }
 
-  if (opened || locked)
+  if (opened)
     hen_log(INFO,
             "[Plugins] PID %d: made %zu part(s) of its code readable in %llu "
-            "ms, %zu locked by the console",
-            pid, opened, (unsigned long long)(uptime_ms() - started), locked);
+            "ms",
+            pid, opened, (unsigned long long)(uptime_ms() - started));
 
-  if (!finished && kernel_get_proc(pid))
+  if (locked)
+    hen_log(INFO, "[Plugins] PID %d: its code is locked and was left alone",
+            pid);
+  else if (!finished && kernel_get_proc(pid))
     hen_log(WARN, "[Plugins] PID %d: some of its code may still be unreadable",
             pid);
 }
