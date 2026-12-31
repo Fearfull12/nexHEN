@@ -273,9 +273,11 @@ along with this program; see the file COPYING. If not, see
 
       watch.seen[id] = true;
       watch.matched.push(id);
-      NX.trace("core", "watch " + watch.name + " matched module " + id +
-                           ", " + typeof exported[watch.name] + ", " +
-                           NX.names(exported).length + " export(s)");
+
+      if (!watch.quiet)
+        NX.trace("core", "watch " + watch.name + " matched module " + id +
+                             ", " + typeof exported[watch.name] + ", " +
+                             NX.names(exported).length + " export(s)");
 
       try {
         watch.callback(exported, id);
@@ -331,13 +333,14 @@ along with this program; see the file COPYING. If not, see
     return out;
   };
 
-  NX.watch = function (name, callback) {
+  NX.watch = function (name, callback, quiet) {
     var a = NX.access();
 
     if (!a.kind)
       return false;
 
-    watches.push({name: name, callback: callback, seen: {}, matched: []});
+    watches.push({name: name, callback: callback, quiet: quiet, seen: {},
+                  matched: []});
     scan();
     hookLoads();
 

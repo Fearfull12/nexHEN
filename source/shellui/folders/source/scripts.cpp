@@ -286,6 +286,10 @@ bool hub_app_bundle(const std::string &path) {
          path.find("/" CONTROL_CENTER_TITLE_ID "/") != std::string::npos;
 }
 
+bool content_info_bundle(const std::string &path) {
+  return path.find("/" CONTENT_INFO_TITLE_ID "/") != std::string::npos;
+}
+
 bool folder_app_bundle(const std::string &path) {
   return path.find("/" LIBRARY_TITLE_ID "/") != std::string::npos ||
          path.find("/" HOMEUI_TITLE_ID "/") != std::string::npos;
@@ -316,14 +320,15 @@ void run_script_detour(MonoObject *executor, MonoObject *bundle) {
   if (executor && bundle) {
     std::string target = string_property(bundle, "BundlePath");
 
-    if (target.find("/" CONTENT_INFO_TITLE_ID "/") != std::string::npos)
+    if (content_info_bundle(target))
       run_script(executor, target, "Play time",
                  (play_time_data() + title_names_data() +
                   title_versions_data(true) + EMBEDDED_SCRIPT(play_time))
                      .c_str(),
                  "nexhen://play_time.js");
 
-    if (folder_app_bundle(target) || hub_app_bundle(target))
+    if (folder_app_bundle(target) || hub_app_bundle(target) ||
+        content_info_bundle(target))
       run_script(executor, target, "Require capture",
                  EMBEDDED_SCRIPT(capture).c_str(), "nexhen://capture.js");
   }
@@ -345,6 +350,16 @@ void run_script_detour(MonoObject *executor, MonoObject *bundle) {
           : path.find("/" HOMEUI_TITLE_ID "/") != std::string::npos
               ? "the home screen, adding folders"
               : "not a folder app");
+
+  if (content_info_bundle(path)) {
+    std::string script = EMBEDDED_SCRIPT(core) + std::string(kScriptGlobal) +
+                         ".__nexhenInfoPage();\n";
+
+    run_script(executor, app, "Information page", script.c_str(),
+               "nexhen://information_page.js");
+
+    return;
+  }
 
   if (hub_app_bundle(path)) {
     std::string script =
