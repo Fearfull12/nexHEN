@@ -1927,6 +1927,11 @@ static bool load_denied(const PluginCall &call) {
          call.result == (int)0x8002000D;
 }
 
+static bool load_unseen(const PluginCall &call) {
+  return call.failure == PluginFailure::Rejected &&
+         call.result == (int)0x80020002;
+}
+
 static PluginCall load_system_module(pid_t pid, const char *path,
                                      decltype(load_module) &load) {
   PluginCall call = load(pid, path, plugin_load_timeout_ms, {});
@@ -1990,9 +1995,21 @@ long module_call(bool load, pid_t pid, const char *path, uint32_t handle,
     const switch_lock lock(pid);
 
 #ifdef __ORBIS__
-    if (load && system)
+    if (load && system) {
       call = load_system_module(pid, path, load_module);
-    else
+
+      const std::string shared = SYS_TMP + base_name(path);
+
+      if (load_unseen(call) && path_exists(path) &&
+          stage_plugin(path, shared)) {
+        hen_log(INFO, "[Plugins] PID %d cannot see %s; loading %s", (int)pid,
+                path, shared.c_str());
+        inside = shared;
+        path = inside.c_str();
+        make_plugin_executable(path);
+        call = load_system_module(pid, path, load_module);
+      }
+    } else
 #endif
       call = load ? load_module(pid, path, plugin_load_timeout_ms,
                                 game_room(get_process(pid)))
