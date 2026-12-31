@@ -100,15 +100,43 @@ async function call(path, body) {
   return data;
 }
 
+function duration(seconds) {
+  seconds = Math.max(0, Math.round(seconds));
+  const h = Math.floor(seconds / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
+  const s = seconds % 60;
+  if (h) return h + 'h ' + m + 'm';
+  if (m) return m + 'm ' + s + 's';
+  return s + 's';
+}
+
+function eta(item) {
+  const rate = Number(item.speed) || 0;
+  const total = Number(item.size) || 0;
+  const done = Number(item.sent) || 0;
+  if (!rate || !total || done >= total) return '';
+  return ' · ~' + duration((total - done) / rate) + ' left';
+}
+
 function speed(item) {
   return Number(item.speed) ? ' · ' + size(item.speed) + '/s' : '';
 }
 
 function subtitle(item) {
   if (item.state === 'uploading')
-    return 'Uploading ' + size(item.sent) + ' / ' + size(item.size) + speed(item);
-  if (item.state === 'installing') return 'Installing ' + (Number(item.pct) || 0).toFixed(0) + '%' + speed(item);
-  if (item.state === 'paused') return item.msg || 'Paused';
+    return 'Uploading ' + size(item.sent) + ' / ' + size(item.size) + speed(item) + eta(item);
+  if (item.state === 'installing') {
+    const pct = Number(item.pct) || 0;
+    const total = Number(item.size) || 0;
+    const pctText = total ? pct.toFixed(1) + '%' : pct.toFixed(0) + '%';
+    const bytes = total ? ' · ' + size(item.sent) + ' / ' + size(total) : '';
+    return 'Installing ' + pctText + bytes + speed(item) + eta(item);
+  }
+  if (item.state === 'paused') {
+    if (item.msg) return item.msg;
+    const pct = Number(item.pct) || 0;
+    return pct > 0 ? 'Paused · ' + pct.toFixed(1) + '%' : 'Paused';
+  }
   if (item.state === 'error') return item.msg || 'Failed';
   if (item.state === 'done') return item.msg || 'Installed';
   return 'Waiting';
