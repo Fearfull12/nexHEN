@@ -32,6 +32,7 @@ Every release of nexHEN, newest first. Each version is split into changes for bo
 #### Cheats & Patches fixes
 
 - Cheats that use spare memory for their own code or values, such as many master codes, are no longer refused because that memory doesn't match the cheat file. The game's own code is still checked. ([#146](https://github.com/ItsJokerZz/nexHEN/issues/146))
+- Cheats made for one of a game's own libraries, such as `Il2CppUserAssemblies.prx` in Unity games, now change that library. Before, nexHEN looked for them in the game's main program, so they were refused as not matching the game, and a few that can't be checked changed the wrong code. Cheat files made only for such a library show up in the list too. ([#205](https://github.com/ItsJokerZz/nexHEN/issues/205))
 
 #### Payload fixes
 

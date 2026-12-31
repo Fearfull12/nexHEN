@@ -285,6 +285,13 @@ static std::string field(const json &node, const char *key) {
   return "";
 }
 
+static bool is_library(const std::string &name) {
+  const size_t dot = name.rfind('.');
+
+  return dot != std::string::npos &&
+         (!strcasecmp(&name[dot], ".prx") || !strcasecmp(&name[dot], ".sprx"));
+}
+
 static bool parse_json_cheat(const std::string &text, cheat_file &out) {
   json root = json::parse(json_text(text), nullptr, false);
 
@@ -321,7 +328,10 @@ static bool parse_json_cheat(const std::string &text, cheat_file &out) {
 
     entry.name = field(mod, "name");
     entry.description = field(mod, "description");
-    entry.module = process;
+    entry.module = field(mod, "module_name");
+
+    if (entry.module.empty())
+      entry.module = process;
 
     if (!mod.contains("memory"))
       continue;
@@ -626,8 +636,8 @@ static bool usable_executable(const std::string &name, const std::string &tid,
 
   if (!specific) {
     made_for = declared_process(text, ext);
-    specific =
-        !made_for.empty() && strcasecmp(made_for.c_str(), "eboot.bin") != 0;
+    specific = !made_for.empty() && !is_library(made_for) &&
+               strcasecmp(made_for.c_str(), "eboot.bin") != 0;
   }
 
   return !specific || running.empty() ||
@@ -764,15 +774,26 @@ static bool in_code(uintptr_t addr) {
 
 #endif
 
+static bool find_library(pid_t pid, const std::string &name, uint32_t &handle) {
+  for (const ModuleInfo &module : list_proc_modules(pid)) {
+    if (strcasecmp(module.name, name.c_str()))
+      continue;
+
+    handle = module.handle;
+    return true;
+  }
+
+  return false;
+}
+
 static uintptr_t dynlib_base(const std::string &module) {
   if (target_pid <= 0)
     return 0;
 
   uint32_t handle = 0;
 
-  if (!module.empty() && module != "eboot.bin" &&
-      kernel_dynlib_handle(target_pid, module.c_str(), &handle) != 0)
-    handle = 0;
+  if (is_library(module) && !find_library(target_pid, module, handle))
+    return 0;
 
   intptr_t base = kernel_dynlib_mapbase_addr(target_pid, handle);
 
@@ -811,7 +832,7 @@ static uintptr_t module_base(const std::string &module) {
   if (uintptr_t base = dynlib_base(module))
     return base;
 
-  return target_base;
+  return is_library(module) ? 0 : target_base;
 }
 
 patch_result write_patch(pid_t pid, uintptr_t addr,
@@ -874,8 +895,7 @@ static bool system_module(pid_t pid, const std::string &module) {
   uint32_t handle = 0;
   char path[PATH_MAX] = {};
 
-  return !module.empty() &&
-         !kernel_dynlib_handle(pid, module.c_str(), &handle) && handle &&
+  return is_library(module) && find_library(pid, module, handle) &&
          !kernel_dynlib_path(pid, handle, path, sizeof(path)) &&
          !strstr(path, "/app0/");
 }
@@ -993,7 +1013,8 @@ bool toggle_cheat(size_t index) {
       hen_log(FAIL, "[Cheats] No module base for %s, refusing to patch %s",
               entry.module.empty() ? "the executable" : entry.module.c_str(),
               entry.name.c_str());
-      notify("Could not locate %s in memory", tid.c_str());
+      notify("Could not locate %s in memory",
+             is_library(entry.module) ? entry.module.c_str() : tid.c_str());
 
       return false;
     }
