@@ -26,6 +26,7 @@ along with this program; see the file COPYING. If not, see
 
 #ifdef __cplusplus
 
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -101,6 +102,9 @@ std::string plugin_auto_text(const plugin_binding *binding);
 
 bool set_plugin_auto(const std::string &filename, const std::string &title,
                      bool enabled, const std::string &path);
+
+std::vector<std::string>
+drop_plugins(const std::function<bool(const std::string &)> &gone);
 
 void init_plugins_ini();
 

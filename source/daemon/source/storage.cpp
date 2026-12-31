@@ -245,6 +245,8 @@ void rescan_storage(bool limited) {
   storage_scan_done = true;
   scanning.unlock();
 
+  drop_missing_plugins();
+
   if (limited && walk.cut_short)
     start_storage_scan();
 }

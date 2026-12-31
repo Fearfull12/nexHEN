@@ -245,6 +245,26 @@ static std::string system_view(const std::string &path) {
   return path.starts_with("/data/") ? "/user" + path : path;
 }
 
+static bool plugin_gone(const std::string &path) {
+  if (path.front() != '/' || path.starts_with("/mnt/"))
+    return false;
+
+  for (const std::string &view : {path, system_view(path)}) {
+    struct stat st {};
+
+    if (!stat(view.c_str(), &st) || errno != ENOENT)
+      return false;
+  }
+
+  return !plugin_catalogue().count(base_name(path));
+}
+
+void drop_missing_plugins() {
+  for (const std::string &path : drop_plugins(plugin_gone))
+    hen_log(INFO, "[Plugins] %s no longer exists; removed from plugins.ini",
+            path.c_str());
+}
+
 static bool game_plugin_loaded(const process_info &process,
                                const std::string &path, bool elf) {
   if (elf) {

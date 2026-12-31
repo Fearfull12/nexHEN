@@ -50,6 +50,7 @@ Every release of nexHEN, newest first. Each version is split into changes for bo
 #### Plugin fixes
 
 - When a plugin can't be loaded, the log gives the reason for the failed load. It used to give the text for a failed unload instead.
+- A plugin that was deleted is removed from `plugins.ini`, so nexHEN no longer tries to load it every time a game starts. Plugins on a USB or extended storage drive are kept, as the drive may only be unplugged.
 
 #### Service fixes
 

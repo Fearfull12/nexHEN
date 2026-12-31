@@ -29,6 +29,8 @@ using namespace payload_detail;
 
 namespace {
 
+std::mutex bindings_mutex;
+
 void add_rule(std::vector<plugin_binding> &all, const std::string &path,
               const std::string &title, bool autoload) {
   plugin_binding *slot = nullptr;
@@ -69,6 +71,34 @@ void write_group(std::string &text, const plugin_binding &binding,
 
   if (any)
     text += binding.path + (autoload ? "?autoload\n\n" : "\n\n");
+}
+
+bool save_bindings(const std::vector<plugin_binding> &all) {
+  std::string text =
+      template_text(_binary_plugins_ini_start, _binary_plugins_ini_end);
+
+  for (const plugin_binding &binding : all) {
+    write_group(text, binding, false);
+    write_group(text, binding, true);
+  }
+
+  const std::string temporary = std::string(PLUGINS_INI) + ".tmp";
+
+  FILE *f = fopen(temporary.c_str(), "w");
+
+  if (!f)
+    return false;
+
+  bool written = fwrite(text.data(), 1, text.size(), f) == text.size();
+
+  written = fclose(f) == 0 && written;
+
+  if (written && rename(temporary.c_str(), PLUGINS_INI) == 0)
+    return true;
+
+  remove(temporary.c_str());
+
+  return false;
 }
 
 }
@@ -269,6 +299,7 @@ bool set_plugin_auto(const std::string &filename, const std::string &title,
       !process_scope(scope))
     return false;
 
+  std::lock_guard<std::mutex> lock(bindings_mutex);
   std::vector<plugin_binding> all = plugin_bindings();
   plugin_binding *slot = nullptr;
 
@@ -307,29 +338,25 @@ bool set_plugin_auto(const std::string &filename, const std::string &title,
     return true;
   }
 
-  std::string text =
-      template_text(_binary_plugins_ini_start, _binary_plugins_ini_end);
+  return save_bindings(all);
+}
 
-  for (const plugin_binding &binding : all) {
-    write_group(text, binding, false);
-    write_group(text, binding, true);
-  }
+std::vector<std::string>
+drop_plugins(const std::function<bool(const std::string &)> &gone) {
+  std::lock_guard<std::mutex> lock(bindings_mutex);
+  std::vector<plugin_binding> all = plugin_bindings();
+  std::vector<std::string> dropped;
 
-  const std::string temporary = std::string(PLUGINS_INI) + ".tmp";
+  std::erase_if(all, [&](const plugin_binding &binding) {
+    if (!gone(binding.path))
+      return false;
 
-  FILE *f = fopen(temporary.c_str(), "w");
-
-  if (!f)
-    return false;
-
-  bool written = fwrite(text.data(), 1, text.size(), f) == text.size();
-
-  written = fclose(f) == 0 && written;
-
-  if (written && rename(temporary.c_str(), PLUGINS_INI) == 0)
+    dropped.push_back(binding.path);
     return true;
+  });
 
-  remove(temporary.c_str());
+  if (!dropped.empty() && !save_bindings(all))
+    dropped.clear();
 
-  return false;
+  return dropped;
 }

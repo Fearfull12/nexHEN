@@ -221,7 +221,7 @@ manual-only.elf
 
 ## plugins.ini
 
-Plugins are listed under a section that names the titles they belong to. [Plugin Autoload](toolbox.md#pages) in the toolbox edits this file.
+Plugins are listed under a section that names the titles they belong to. [Plugin Autoload](toolbox.md#pages) in the toolbox edits this file. A plugin whose file no longer exists is removed from it, except on a USB or extended storage drive, which may only be unplugged.
 
 | Line | Meaning |
 | --- | --- |

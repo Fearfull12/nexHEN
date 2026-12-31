@@ -1665,6 +1665,8 @@ static void early_load(const process_info &game) {
   early_plugins plugins;
   const std::vector<std::string> &paths = plugins.modules;
 
+  drop_missing_plugins();
+
   for (const plugin_binding &binding : plugin_bindings())
     if (!plugin_auto_titles(&binding).empty() &&
         plugin_auto(&binding, game.tid))

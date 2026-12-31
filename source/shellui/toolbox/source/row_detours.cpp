@@ -549,7 +549,7 @@ int on_press_detour(MonoObject *Instance, MonoObject *element, MonoObject *e) {
   } else if (id == "id_config_memory_ps4_games") {
     ipc_send(SET_SETTING, {"memory.ps4_games"});
   } else if (id == "id_config_power_skip_rest") {
-    ipc_send(SET_SETTING, {"power.skip_rest", value == "1"});
+    ipc_send(SET_SETTING, {"power.skip_rest"});
   } else if (id == "id_config_debug_log_regmgr") {
     ipc_send(SET_SETTING, {"debug.log_regmgr"});
     log_regmgr_keys = config_enabled("debug.log_regmgr");
