@@ -303,21 +303,31 @@ void settings_row_detour(MonoObject *list, MonoObject *element) {
                                                                     element);
 }
 
+static int menu_type(const char *name) {
+  auto *type = mono_class_from_name(AppSystem_img, "Sce.Vsh.ShellUI.QuickMenu",
+                                    "MainMenuType");
+  auto *field = type ? mono_class_get_field_from_name(type, name) : nullptr;
+  MonoRoot value(field
+                     ? mono_field_get_value_object(Root_Domain, field, nullptr)
+                     : nullptr);
+
+  return value.get() ? MonoResult<int>(value.get()) : -1;
+}
+
 static bool psn_menu_type(MonoObject *item) {
+  static const char *const hidden[] = {"OnlineFriends", "OnlineStatus",
+                                       "Broadcast",     "Party",
+                                       "SharePlay",     "Friends"};
   MonoClass *klass = item ? find_property_class(item, "MainMenuType") : nullptr;
 
   if (!klass)
     return false;
 
-  switch (Get_Property<int>(klass, item, "MainMenuType")) {
-  case 4:
-  case 8:
-  case 11:
-  case 12:
-  case 13:
-  case 22:
-    return true;
-  }
+  const int type = Get_Property<int>(klass, item, "MainMenuType");
+
+  for (const char *name : hidden)
+    if (type == menu_type(name))
+      return true;
 
   return false;
 }

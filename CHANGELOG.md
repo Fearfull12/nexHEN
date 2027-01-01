@@ -181,6 +181,7 @@ Every release of nexHEN, newest first. Each version is split into changes for bo
 
 #### Toolbox fixes
 
+- **Hide PSN Tiles on Home Screen** hides the right quick menu entries on 5.00 to 5.07. It used the entry numbers of 5.50 and later, so it hid others, such as **Notifications**, and left **Party** and **Share Play** visible.
 - With **Nightly Builds** on, checking for an update no longer unpacks the whole build in memory. That could close nexHEN's background service, and every toolbox switch then turned itself back off. ([#178](https://github.com/ItsJokerZz/nexHEN/issues/178))
 
 #### Service fixes
