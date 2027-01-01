@@ -770,33 +770,43 @@ static bool hidden_code(const process_mapping &range) {
   return (range.protection & access_bits) == PROT_EXEC;
 }
 
-static bool console_locks_code() {
-  static std::atomic<int> state = 0;
+bool plugin_detail::console_locks_code() {
+  static constexpr const char *source = "kern.msgbuf";
+  static constexpr const char *mark = "[NPTXO]";
+  static std::atomic_bool locks{false};
+  static std::atomic_bool warned{false};
 
-  if (!state) {
-    const pid_t shell = find_proc_by_name("SceShellUI");
-    size_t readable = 0;
-    bool refused = false;
+  if (locks)
+    return true;
 
-    for (const process_mapping &range : process_mappings(shell)) {
-      if (!hidden_code(range))
-        continue;
+  size_t size = 0;
+  std::string text;
+  bool listed = !sysctlbyname(source, nullptr, &size, nullptr, 0) && size;
 
-      if ((refused = code_locked(shell, range, range.end - range.start)))
-        break;
-
-      readable++;
-    }
-
-    if (process_mappings(shell).empty() || (!refused && !readable))
-      return false;
-
-    state = refused ? 1 : -1;
-    hen_log(INFO, "[Plugins] This console %s its code (%zu part(s) readable)",
-            refused ? "locks" : "does not lock", readable);
+  if (listed) {
+    text.resize(size);
+    listed = !sysctlbyname(source, text.data(), &size, nullptr, 0) && size;
   }
 
-  return state > 0;
+  if (!listed) {
+    if (!warned.exchange(true))
+      hen_log(WARN,
+              "[Plugins] Could not check whether this console locks code, "
+              "so plugins load without making the game's code readable");
+
+    return true;
+  }
+
+  text.resize(std::min(size, text.size()));
+
+  if (text.find(mark) == std::string::npos)
+    return false;
+
+  if (!locks.exchange(true))
+    hen_log(WARN, "[Plugins] This console can lock code, so plugins load "
+                  "without making the game's code readable");
+
+  return true;
 }
 
 void open_game_code(pid_t pid) {
@@ -827,8 +837,7 @@ void open_game_code(pid_t pid) {
             pid, opened, (unsigned long long)(uptime_ms() - started));
 
   if (locked)
-    hen_log(INFO, "[Plugins] PID %d: its code is locked and was left alone",
-            pid);
+    hen_log(INFO, "[Plugins] PID %d: its code was left alone", pid);
   else if (!finished && kernel_get_proc(pid))
     hen_log(WARN, "[Plugins] PID %d: some of its code may still be unreadable",
             pid);
@@ -1908,6 +1917,10 @@ static void *early_load_watch(void *) {
 }
 
 void start_early_load_watch() {
+#ifdef __PROSPERO__
+  console_locks_code();
+#endif
+
   if (spawn_thread(early_load_worker))
     spawn_thread(early_load_watch);
 }

@@ -863,7 +863,8 @@ static uintptr_t syscall_entry(pid_t pid) {
   if (address <= 0)
     return 0;
 
-  if (!kernel_proc_copyout(pid, address, seen, sizeof(seen)) &&
+  if (!console_locks_code() &&
+      !kernel_proc_copyout(pid, address, seen, sizeof(seen)) &&
       memcmp(seen, unreadable, sizeof(seen)) &&
       memcmp(seen, stub, sizeof(stub)))
     return 0;

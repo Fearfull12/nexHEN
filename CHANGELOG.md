@@ -130,7 +130,7 @@ Every release of nexHEN, newest first. Each version is split into changes for bo
 #### Plugins
 
 - Plugins built with the GoldHEN SDK can use its calls (syscall 500) on PS5 as they do on PS4: log messages, jailbreak, game info, reading and writing game memory, and loading or unloading modules. nexHEN answers the calls itself, so the plugin file doesn't need to change.
-- Before a plugin loads, nexHEN makes the code of the game and the libraries it started with readable, for PS4 and PS5 games. The console normally only lets that code run, so a plugin that searched it or copied parts of it for a hook could crash the game. This doesn't depend on the firmware. Code that 14.00 and up locks completely is left alone.
+- Before a plugin loads, nexHEN makes the code of the game and the libraries it started with readable, for PS4 and PS5 games. The console normally only lets that code run, so a plugin that searched it or copied parts of it for a hook could crash the game. On 14.00 and up nexHEN skips this step, because the console can lock that code.
 
 #### Plugin fixes
 
