@@ -39,7 +39,7 @@ along with this program; see the file COPYING. If not, see
 using namespace plugin_detail;
 
 static constexpr size_t plugin_limit = 64;
-static constexpr long game_settle_seconds = 10;
+static constexpr int64_t game_settle_ms = 10000;
 static constexpr long process_settle_seconds = 30;
 static constexpr unsigned plugin_load_timeout_ms = 14000;
 
@@ -1744,10 +1744,10 @@ static void load_into_open_game(const std::string &name,
       (scope != kPluginEveryTitle && scope != game.tid))
     return;
 
-  if (time(nullptr) - game.start_seconds < game_settle_seconds) {
+  if (program_age_ms(game) < game_settle_ms) {
     hen_log(DEBUG,
-            "[Plugins] %s started under %ld seconds ago; %s loads next time",
-            game.tid.c_str(), game_settle_seconds, name.c_str());
+            "[Plugins] %s started under %lld seconds ago; %s loads next time",
+            game.tid.c_str(), (long long)game_settle_ms / 1000, name.c_str());
     return;
   }
 
@@ -2060,8 +2060,7 @@ void autoload_plugins() {
             game.tid.c_str(), (int)game.process_id);
   }
 
-  if (handled || time(nullptr) - game.start_seconds < game_settle_seconds ||
-      !game_ready(game))
+  if (handled || program_age_ms(game) < game_settle_ms || !game_ready(game))
     return;
 
   if (config_enabled("mounts.external") && !drives_settled()) {

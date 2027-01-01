@@ -33,6 +33,7 @@ along with this program; see the file COPYING. If not, see
 
 namespace plugin_detail {
 
+int64_t program_age_ms(const process_info &game);
 bool settle_game(const process_info &game);
 bool console_locks_code();
 std::string ready_plugin(const std::string &path);

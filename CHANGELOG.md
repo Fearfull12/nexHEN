@@ -53,6 +53,7 @@ Every release of nexHEN, newest first. Each version is split into changes for bo
 
 - When a plugin can't be loaded, the log gives the reason for the failed load. It used to give the text for a failed unload instead.
 - A plugin that was deleted is removed from `plugins.ini`, so nexHEN no longer tries to load it every time a game starts. Plugins on a USB or extended storage drive are kept, as the drive may only be unplugged.
+- Plugins set to load automatically no longer crash a game that takes more than 8 seconds to load its main program. nexHEN stopped waiting after 8 seconds and then loaded them just as the game was starting. It now waits up to 2 minutes for the game to load, and the plugins still start before it does. ([#209](https://github.com/ItsJokerZz/nexHEN/issues/209))
 
 #### Service fixes
 

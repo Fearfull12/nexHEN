@@ -27,7 +27,9 @@ along with this program; see the file COPYING. If not, see
 
 #include "plugins_internal.h"
 #include <deque>
+#include <map>
 #include <memory>
+#include <mutex>
 #include <set>
 #include <sys/ptrace.h>
 
@@ -35,6 +37,7 @@ using namespace plugin_detail;
 
 static constexpr int64_t early_load_min_age_ms = 1000;
 static constexpr int64_t early_load_give_up_ms = 8000;
+static constexpr int64_t program_load_max_ms = 120000;
 static constexpr int64_t early_load_attempt_ms = 1000;
 static constexpr useconds_t early_load_step_us = 2000;
 static constexpr useconds_t early_load_retry_us = 20000;
@@ -93,9 +96,54 @@ static void mount_drives_early(const process_info &, bool) {}
 
 #endif
 
+static std::mutex loading_lock;
+static std::map<pid_t, uint64_t> loading_seen;
+
+static bool program_ending(const process_info &now) {
+  return now.flags & (P_WEXIT | P_WKILLED);
+}
+
+static bool program_loading(const process_info &now) {
+#ifdef __ORBIS__
+  static constexpr uint64_t loading = P_INEXEC | P_PPWAIT;
+#else
+  static constexpr uint64_t loading = P_INEXEC;
+#endif
+
+  return !program_ending(now) &&
+         (now.name == "SceSysCore.elf" || (now.flags & loading));
+}
+
+static void track_loading(const std::vector<process_info> &processes) {
+  if (processes.empty())
+    return;
+
+  std::map<pid_t, uint64_t> seen;
+  std::lock_guard<std::mutex> guard(loading_lock);
+
+  for (const process_info &info : processes) {
+    const auto last = loading_seen.find(info.process_id);
+
+    if (program_loading(info) && process_age_ms(info) < program_load_max_ms)
+      seen[info.process_id] = uptime_ms();
+    else if (last != loading_seen.end())
+      seen.insert(*last);
+  }
+
+  loading_seen.swap(seen);
+}
+
+int64_t plugin_detail::program_age_ms(const process_info &game) {
+  std::lock_guard<std::mutex> guard(loading_lock);
+  const auto last = loading_seen.find(game.process_id);
+
+  return last == loading_seen.end() ? process_age_ms(game)
+                                    : (int64_t)(uptime_ms() - last->second);
+}
+
 static bool early_ready(const process_info &game, const process_info &now) {
   return now.name != "SceSysCore.elf" &&
-         process_age_ms(game) >= early_load_min_age_ms &&
+         program_age_ms(game) >= early_load_min_age_ms &&
 #ifdef __ORBIS__
          game_ready(now) &&
 #endif
@@ -128,13 +176,7 @@ struct entry_stop {
 };
 
 static bool exec_finished(const process_info &now) {
-#ifdef __ORBIS__
-  static constexpr uint64_t busy = P_INEXEC | P_WEXIT | P_WKILLED | P_PPWAIT;
-#else
-  static constexpr uint64_t busy = P_INEXEC | P_WEXIT | P_WKILLED;
-#endif
-
-  return now.name != "SceSysCore.elf" && !(now.flags & busy);
+  return !program_ending(now) && !program_loading(now);
 }
 
 static constexpr uint64_t hold_grace_ms = 5000;
@@ -1556,9 +1598,10 @@ static bool load_before_main(const process_info &game,
   uintptr_t entry = 0;
 
   while (!entry) {
-    if (process_age_ms(game) >= early_load_give_up_ms) {
-      hen_log(FAIL, "[Plugins] PID %d: no main module entry within %lld ms",
-              pid, (long long)early_load_give_up_ms);
+    if (program_age_ms(game) >= early_load_give_up_ms) {
+      hen_log(FAIL,
+              "[Plugins] PID %d: no main module entry %lld ms after launch",
+              pid, (long long)process_age_ms(game));
       return false;
     }
 
@@ -1760,7 +1803,7 @@ static void early_load(const process_info &game) {
 
   bool ready = false;
 
-  while (!ready && process_age_ms(game) < early_load_give_up_ms) {
+  while (!ready && program_age_ms(game) < early_load_give_up_ms) {
     const process_info now = refreshed(game);
 
     if (now.process_id <= 0)
@@ -1806,7 +1849,7 @@ static void early_load(const process_info &game) {
 #endif
 
     while (!call.done) {
-      const int64_t left = early_load_give_up_ms - process_age_ms(game);
+      const int64_t left = early_load_give_up_ms - program_age_ms(game);
       const process_info now = refreshed(game);
 
       if (left < 500 || now.process_id <= 0)
@@ -1875,8 +1918,11 @@ static void *early_load_watch(void *) {
 
   while (true) {
     std::set<std::pair<pid_t, int64_t>> present;
+    std::vector<process_info> processes = proc_list_light();
 
-    for (process_info &info : proc_list_light()) {
+    track_loading(processes);
+
+    for (process_info &info : processes) {
       const std::pair<pid_t, int64_t> key(info.process_id,
                                           info.born_microseconds);
 
