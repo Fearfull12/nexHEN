@@ -42,6 +42,7 @@ Every release of nexHEN, newest first. Each version is split into changes for bo
 #### Toolbox
 
 - **Update at Startup**, under **Date and Time**, is now **Update Automatically** and also sets the clock after the console wakes from rest mode. If the network isn't back yet, it tries again for about a minute. ([#143](https://github.com/ItsJokerZz/nexHEN/issues/143))
+- **Fake Date**, under **Date and Time**, now sets the clock to 2027/12/31 instead of 2025/01/01. ([#208](https://github.com/ItsJokerZz/nexHEN/issues/208))
 
 #### Toolbox fixes
 
