@@ -179,6 +179,10 @@ Every release of nexHEN, newest first. Each version is split into changes for bo
 
 - **Overwrite Installed Packages**, in the **Package Installer**, installs a package over the copy that is already on the console instead of stopping with `SAME_APPLICATION_ALREADY_INSTALLED`. It is off by default. While it is off, installing a package that is already installed says so and names this switch, instead of showing error `0x80990088`. ([#185](https://github.com/ItsJokerZz/nexHEN/issues/185))
 
+#### Package installer fixes
+
+- A package no longer stays at 100% on 4.73 and 4.74 after the console has installed it. nexHEN waited for a copy progress those firmwares don't report.
+
 #### Toolbox fixes
 
 - **Hide PSN Tiles on Home Screen** hides the right quick menu entries on 5.00 to 5.07. It used the entry numbers of 5.50 and later, so it hid others, such as **Notifications**, and left **Party** and **Share Play** visible.

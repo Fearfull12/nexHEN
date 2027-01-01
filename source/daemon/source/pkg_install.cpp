@@ -1170,7 +1170,11 @@ bool run_install(int id, const std::string &target, const std::string &label) {
     if (remote_target(target))
       set_download(id, sent, total);
 
-    if (total && sent >= total && p.copying == 100 &&
+    // 4.73 and 4.74 never fill in copying; the low bits are 3 once the task is
+    // complete.
+    const bool copied = p.copying == 100 || (p.bits & 3) == 3;
+
+    if (total && sent >= total && copied &&
         (!p.count || p.index + uint64_t(1) >= p.count)) {
       set_state(id, QState::Done);
       hen_log(PASS, "[PKG] Installed %s", label.c_str());
