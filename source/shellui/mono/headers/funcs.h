@@ -204,6 +204,8 @@ MonoMethod *mono_method_desc_search_in_class(MonoMethodDesc *desc,
                                              MonoClass *klass);
 }
 
+#include "mono_legacy.h"
+
 inline void mono_array_setref(MonoArray *array, uintptr_t index,
                               MonoObject *object) {
   mono_gc_wbarrier_set_arrayref(

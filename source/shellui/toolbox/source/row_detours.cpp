@@ -245,8 +245,9 @@ void settings_create_detour(MonoObject *instance, MonoObject *element,
     }
   }
 
-  original<void (*)(MonoObject *, MonoObject *, MonoObject *)>(
-      settings_create_hook)(instance, element, event);
+  if (!mono_runtime_is_legacy())
+    original<void (*)(MonoObject *, MonoObject *, MonoObject *)>(
+        settings_create_hook)(instance, element, event);
 
   if (!stopping() && element) {
     bool enabled;
@@ -311,6 +312,23 @@ void settings_create_detour(MonoObject *instance, MonoObject *element,
       }
     }
   }
+}
+
+// 4.73 and 4.74 have no SettingsRootHandler.OnPreCreate, only this empty base
+// method.
+void settings_base_create_detour(MonoObject *instance, MonoObject *element,
+                                 MonoObject *event) {
+  MonoHookScope active;
+  static MonoClass *root_handler;
+
+  if (!root_handler)
+    root_handler = mono_class_from_name(AppSystem_img,
+                                        "Sce.Vsh.ShellUI.Settings.SettingsRoot",
+                                        "SettingsRootHandler");
+
+  if (instance && root_handler &&
+      mono_object_get_class(instance) == root_handler)
+    settings_create_detour(instance, element, event);
 }
 
 #endif

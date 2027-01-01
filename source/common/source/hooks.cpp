@@ -49,6 +49,22 @@ static bool relay_reachable(uintptr_t entry, uintptr_t trampoline) {
   return distance >= INT32_MIN && distance <= INT32_MAX;
 }
 
+static bool loads_stack_guard(const uint8_t *code) {
+  static const uint8_t op[] = {0x4d, 0x8b, 0x1d};
+
+  return !memcmp(code, op, sizeof(op));
+}
+
+static size_t load_stack_guard(uint8_t *out, uint64_t source) {
+  const uint8_t move[] = {0x49, 0xbb}, load[] = {0x4d, 0x8b, 0x1b};
+
+  memcpy(out, move, sizeof(move));
+  memcpy(out + sizeof(move), &source, sizeof(source));
+  memcpy(out + sizeof(move) + sizeof(source), load, sizeof(load));
+
+  return sizeof(move) + sizeof(source) + sizeof(load);
+}
+
 static size_t calc_hook_length(const uint8_t *code,
                                size_t minimum = MIN_HOOK_LENGTH) {
   size_t size = 0;
@@ -60,8 +76,8 @@ static size_t calc_hook_length(const uint8_t *code,
     if (!len || (hs.flags & F_ERROR) || size + len > MAX_HOOK_LENGTH)
       return 0;
 
-    bool rip_relative =
-        (hs.flags & F_MODRM) && hs.modrm_mod == 0 && hs.modrm_rm == 5;
+    bool rip_relative = (hs.flags & F_MODRM) && hs.modrm_mod == 0 &&
+                        hs.modrm_rm == 5 && !loads_stack_guard(code + size);
 
     if (rip_relative || (hs.flags & F_RELATIVE) || hs.opcode == 0xc3 ||
         hs.opcode == 0xc2 || hs.opcode == 0xff)
@@ -107,10 +123,29 @@ static size_t build_trampoline(uint8_t *out, const uint8_t *code, size_t length,
     return 0;
   }
 
-  memcpy(out, code, length);
-  write_jump(out + length, address + length);
+  size_t size = 0;
 
-  return length + MIN_HOOK_LENGTH;
+  for (size_t at = 0; at < length;) {
+    hde64s hs;
+    uint32_t len = hde64_disasm(code + at, &hs);
+
+    if (loads_stack_guard(code + at)) {
+      int32_t distance;
+
+      memcpy(&distance, code + at + len - sizeof(distance), sizeof(distance));
+      size +=
+          load_stack_guard(out + size, address + at + len + (int64_t)distance);
+    } else {
+      memcpy(out + size, code + at, len);
+      size += len;
+    }
+
+    at += len;
+  }
+
+  write_jump(out + size, address + length);
+
+  return size + MIN_HOOK_LENGTH;
 }
 
 static_assert(sizeof(registry_header_t) == 16, "registry header ABI");
@@ -400,7 +435,7 @@ uintptr_t detour_function(pid_t pid, detour_hook *hook) {
 
   memcpy(code, hook->original.original_bytes, length);
 
-  uint8_t relocated[MAX_HOOK_LENGTH + MIN_HOOK_LENGTH]{};
+  uint8_t relocated[2 * MAX_HOOK_LENGTH + MIN_HOOK_LENGTH]{};
   size_t relocated_size =
       build_trampoline(relocated, code, length, hook->original.address);
 

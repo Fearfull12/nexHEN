@@ -45,7 +45,7 @@ along with this program; see the file COPYING. If not, see
 #ifdef __ORBIS__
 
 unsigned resource_hook, start_settings_hook;
-unsigned topmenu_string_hook, topmenu_image_hook;
+unsigned topmenu_string_hook, topmenu_image_hook, image_uri_hook;
 
 MonoObject *resource_stream_detour(MonoObject *instance, MonoString *name) {
   MonoHookScope active;
@@ -311,6 +311,16 @@ MonoString *top_menu_string_detour(MonoString *name, MonoObject *list) {
 
   return original<MonoString *(*)(MonoString *, MonoObject *)>(
       topmenu_string_hook)(name, list);
+}
+
+MonoString *image_uri_detour(MonoObject *plugin, MonoString *name) {
+  MonoHookScope active;
+
+  if (!stopping() && Mono_to_String(name).find(':') != std::string::npos)
+    return name;
+
+  return original<MonoString *(*)(MonoObject *, MonoString *)>(image_uri_hook)(
+      plugin, name);
 }
 
 void top_menu_image_detour(void *a, void *b, MonoString *uri, void *d, void *e,

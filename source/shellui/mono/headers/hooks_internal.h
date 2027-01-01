@@ -26,7 +26,7 @@ void open_debug_settings();
 #ifdef __ORBIS__
 
 extern unsigned resource_hook, start_settings_hook;
-extern unsigned topmenu_string_hook, topmenu_image_hook;
+extern unsigned topmenu_string_hook, topmenu_image_hook, image_uri_hook;
 extern unsigned pad_event_hook;
 extern unsigned home_pending;
 extern unsigned settings_press_hook, settings_create_hook;
@@ -77,12 +77,15 @@ MonoObject *ps_plus_panel_detour(MonoObject *plugin);
 MonoObject *ps_plus_signup_detour(MonoObject *plugin);
 void refresh_ps_plus_caption();
 MonoString *top_menu_string_detour(MonoString *name, MonoObject *list);
+MonoString *image_uri_detour(MonoObject *plugin, MonoString *name);
 void top_menu_image_detour(void *a, void *b, MonoString *uri, void *d, void *e,
                            void *f);
 void settings_press_detour(MonoObject *instance, MonoObject *element,
                            MonoObject *event);
 void settings_create_detour(MonoObject *instance, MonoObject *element,
                             MonoObject *event);
+void settings_base_create_detour(MonoObject *instance, MonoObject *element,
+                                 MonoObject *event);
 void on_render_detour(MonoObject *instance);
 
 #endif

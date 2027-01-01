@@ -257,9 +257,21 @@ static bool queue_toolbox_hooks(MonoImage *corlib) {
   ok &= add_feature(AppSystem_img, "Sce.Vsh.ShellUI.Settings.SettingsRoot",
                     "SettingsRootHandler", "OnPress", 2,
                     (void *)&settings_press_detour, &settings_press_hook);
-  ok &= add_feature(AppSystem_img, "Sce.Vsh.ShellUI.Settings.SettingsRoot",
-                    "SettingsRootHandler", "OnPreCreate", 2,
-                    (void *)&settings_create_detour, &settings_create_hook);
+
+  if (mono_runtime_is_legacy()) {
+    ok &= replace_method(AppSystem_img, "Sce.Vsh.ShellUI.Settings.Core",
+                         "SettingsHandler", "OnPreCreate", 2,
+                         (void *)&settings_base_create_detour);
+
+    if (!add_feature(AppSystem_img, "Sce.Vsh.ShellUI.Settings.Core",
+                     "SettingsPlugin", "GetImageUri", 1,
+                     (void *)&image_uri_detour, &image_uri_hook))
+      hen_log(WARN, "[Toolbox] SettingsPlugin.GetImageUri unavailable; the "
+                    "toolbox rows have no icons");
+  } else
+    ok &= add_feature(AppSystem_img, "Sce.Vsh.ShellUI.Settings.SettingsRoot",
+                      "SettingsRootHandler", "OnPreCreate", 2,
+                      (void *)&settings_create_detour, &settings_create_hook);
 
   if (!add_feature(AppSystem_img, "Sce.Vsh.ShellUI.TopMenu",
                    "SystemAreaPluginBase", "setOfflinePanel", 1,

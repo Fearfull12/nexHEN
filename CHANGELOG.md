@@ -159,6 +159,7 @@ Every release of nexHEN, newest first. Each version is split into changes for bo
 
 #### Firmware support
 
+- 4.73 is supported, and the toolbox works on 4.73 and 4.74. The home screen on those firmwares lacks some of the functions nexHEN uses to change its menus, so nexHEN now looks them up by address and checks their code before using them.
 - 11.02 to 14.05 now get the same kernel patches as 11.00. They were missing 24 of them, including the ones that let a plugin make a game's code writable, so plugins such as CoD-x could be refused on those firmwares.
 
 #### Homebrew and fake package fixes

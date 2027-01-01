@@ -457,6 +457,11 @@ MonoImage *get_dll_image(const char *dll_file) {
 #endif
   }
 
+#ifdef __ORBIS__
+  if (mono_runtime_is_legacy())
+    candidates.clear();
+#endif
+
   for (const std::string &path : candidates) {
     MonoAssembly *assembly =
         mono_domain_assembly_open(Root_Domain, path.c_str());
