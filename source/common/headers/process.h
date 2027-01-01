@@ -46,7 +46,7 @@ bool same_instance(const process_info &a, const process_info &b);
 
 struct process_mapping {
   uint64_t start = 0, end = 0, offset = 0;
-  int protection = 0;
+  int protection = 0, type = 0;
 };
 
 int64_t process_age_ms(const process_info &info);

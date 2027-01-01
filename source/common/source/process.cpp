@@ -303,7 +303,7 @@ std::vector<process_mapping> process_mappings(pid_t pid) {
       break;
 
     mappings.push_back({entry->kve_start, entry->kve_end, entry->kve_offset,
-                        entry->kve_protection});
+                        entry->kve_protection, entry->kve_type});
     at += entry->kve_structsize;
   }
 

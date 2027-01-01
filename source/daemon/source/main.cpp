@@ -966,6 +966,7 @@ int main() {
 
   sleep(5);
 
+  keep_display_service_loaded();
   start_services();
   start_etahen_ipc();
 

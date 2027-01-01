@@ -24,6 +24,7 @@ along with this program; see the file COPYING. If not, see
 #include "system_includes.h"
 
 #include <string_view>
+#include <sys/syscall.h>
 
 #ifdef __PROSPERO__
 
@@ -1248,6 +1249,52 @@ void enable_120hz(const process_info &game, uintptr_t code, uintptr_t address) {
   }
 
   pthread_detach(thread);
+}
+
+void keep_display_service_loaded() {
+  constexpr long kRemoteCall = 0x500000027;
+  static const char service[] = "SceSysAvControl";
+  uint64_t arguments[6]{};
+
+  if (ps_syscall(kRemoteCall, getpid(), SYS_getpid, arguments) != getpid()) {
+    hen_log(WARN, "[Display] kstuff does not answer; %s is not kept in memory",
+            service);
+    return;
+  }
+
+  pid_t pid = -1;
+
+  for (const process_info &process : proc_list_light())
+    if (process.name.starts_with(service))
+      pid = process.process_id;
+
+  const uint64_t entry = pid > 0 ? kernel_dynlib_entry_addr(pid, 0) : 0;
+  uint64_t end = 0;
+  int type = 0;
+
+  for (const process_mapping &range : process_mappings(pid)) {
+    if (end ? range.start != end || range.type != type
+            : entry < range.start || entry >= range.end)
+      continue;
+
+    arguments[0] = range.start;
+    arguments[1] = range.end - range.start;
+    end = range.end;
+    type = range.type;
+
+    if (ps_syscall(kRemoteCall, pid, SYS_mlock, arguments))
+      hen_log(WARN, "[Display] %#lx-%#lx of %s (pid %d) is not kept: %s",
+              (unsigned long)range.start, (unsigned long)range.end, service,
+              (int)pid, sce_error(errno).c_str());
+    else
+      hen_log(INFO, "[Display] %#lx-%#lx of %s (pid %d) stays in memory",
+              (unsigned long)range.start, (unsigned long)range.end, service,
+              (int)pid);
+  }
+
+  if (!end)
+    hen_log(WARN, "[Display] %s (pid %d) could not be found in memory", service,
+            (int)pid);
 }
 
 #endif

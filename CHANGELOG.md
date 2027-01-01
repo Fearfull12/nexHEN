@@ -155,6 +155,10 @@ Every release of nexHEN, newest first. Each version is split into changes for bo
 - An FTP download that cannot be decrypted now fails with a message instead of leaving the FTP program waiting.
 - The GDB server uses the right startup address on 14.00 and later.
 
+#### Stability fixes
+
+- nexHEN keeps the console's display service fully in memory, which takes less than 1 MB. The console unloads parts of it that aren't in use, and after a few hours of play it sometimes couldn't load them back. The service then crashed, which left a black screen or a console that never finished going into rest mode. This needs kstuff.
+
 <br>
 
 ### PS4
