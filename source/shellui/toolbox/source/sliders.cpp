@@ -493,6 +493,30 @@ void save_sliders() {
     save_slider(i);
 }
 
+void reload_sliders() {
+  for (size_t i = 0; i < slider_handles.size(); i++) {
+    MonoObject *widget = slider_widget(i);
+
+    if (!widget || slider_settle[i] > 0)
+      continue;
+
+    const int stored = slider_config_value(slider_items()[i]);
+
+    if (slider_live[i] == stored)
+      continue;
+
+    MonoClass *klass = mono_object_get_class(widget);
+
+    Set_Property(klass, widget, "Value", (float)stored);
+    Set_Property(klass, widget, "CurrentValue", (float)stored);
+
+    const int live = (int)get_slider_live_value(widget);
+
+    track_slider(i, live);
+    set_slider_label(i, live);
+  }
+}
+
 void spawn_slider(MonoObject *page, size_t index, int row_index) {
   const SliderSpec &spec = slider_items()[index];
 

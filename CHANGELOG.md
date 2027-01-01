@@ -62,7 +62,7 @@ Every release of nexHEN, newest first. Each version is split into changes for bo
 
 #### Package installer
 
-- A package's file name is now on the top line and always stays there, so you can tell copies of the same package apart. The game's title ID, name and version are below it, next to the size or the install status. Before, a status such as **Installed** replaced the file name.
+- A package's file name is now on the top line and always stays there, so you can tell copies of the same package apart. The game's title ID, name and version are below it, next to the size or the install status. Before, a status such as **Installed** replaced the file name. The **Installation Queue** shows the same details, and they stay there while a package waits or installs; only the bar shows the progress.
 
 #### Package installer fixes
 
@@ -111,6 +111,7 @@ Every release of nexHEN, newest first. Each version is split into changes for bo
 
 #### Toolbox
 
+- Toolbox pages now update by themselves while they are open, as on PS4: packages, the **Installation Queue**, payloads, plugins, running processes, cheats, patches and settings. Before, you had to press Triangle or open the page again. Triangle now also works inside a package source and on the **Payloads** and **Patches** pages.
 - **120Hz for PS4 Games** is now **120Hz for Games** and covers PS5 games too, including games run from a mounted folder. Turn it on before starting the game.
 - New **Keep kstuff Updated** switch under Debug Settings > nexHEN (`update_kstuff`), off by default. Turning it on downloads the latest kstuff-ng build, and nexHEN looks for a newer one the first time it loads after a boot. The new build is used from the next restart. Turn it off to use your own `kstuff.elf` or the built-in one.
 - **Patch Source**, inside the **Patches** page, has [NEO Enabler](https://github.com/gasb07/NeoEnabler) as a third choice. It has patches by gasb07 that run PS4 games above 1080p. Choose it, use **Download Patches**, and turn on the patch for your game; nexHEN then starts that game in PS4 Pro mode by itself. Games without such a patch are left alone, and Cheat Source is unchanged. This replaces the 4.03-only way of allowing output above 1080p, which showed a broken picture in some games. ([#140](https://github.com/ItsJokerZz/nexHEN/issues/140))

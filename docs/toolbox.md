@@ -31,13 +31,15 @@ The ★ nexHEN Toolbox lives in the system Settings and the quick menu. On PS4 t
 
 ## Pages
 
+A page updates by itself while it is open, for example when a package is added, an install finishes or a payload starts.
+
 - **Package Installer**: every package found, grouped by where it is ([where nexHEN looks](configuration.md#where-nexhen-looks-for-files))
   - **Install All**: installs every package in that group, except the ones nexHEN already installed since it started and that are still on the console
   - **Overwrite Installed Packages** (PS4): installs over a game, update or add-on that is already installed. The installed copy is removed first, and the game is closed if it is running. Packages installed from a URL are not covered. The PS5 already does this by itself
-  - Each package: press to install or queue it; its row updates while it installs and shows Queued, Installing with a progress bar, Paused, Installed or Install failed; press a finished one to install it again
+  - Each package: press to install or queue it; its row shows the size, title ID, name and version, a progress bar while it installs, and Paused, Installed or Install failed after that; press a finished one to install it again
   - A drive with more than 64 packages gets **Previous Page** and **Next Page** rows, so every package can be picked
   - The address to upload a package or add a link from a browser; uploads show their speed, and packages installed from a URL show their download speed, in the web page and the toolbox Package Queue
-  - **Installation Queue**: waiting, installing and finished packages
+  - **Installation Queue**: waiting, installing and finished packages, each with its title ID, name and version
     - **Clear Queue**: removes every entry and cancels the one installing
     - Each entry: press a failed one to retry it; remove it with Square
 - **Payloads**

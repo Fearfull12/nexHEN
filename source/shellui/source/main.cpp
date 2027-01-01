@@ -33,6 +33,7 @@ along with this program; see the file COPYING. If not, see
 #include "nav_patch.h"
 #include "overlay.h"
 #include "shellui_hooks.h"
+#include "ui.h"
 #include "utilities.h"
 
 #include <sys/syscall.h>
@@ -257,6 +258,7 @@ int main() {
 
   while (true) {
     sleep(1);
+    watch_open_page();
   }
 
   return 0;

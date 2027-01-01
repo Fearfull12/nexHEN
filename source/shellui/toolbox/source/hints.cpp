@@ -139,29 +139,95 @@ static MonoObject *build_hint_guide(MonoObject *root, const char *name,
   return guide;
 }
 
-void spawn_hint_strip(MonoObject *page) {
-  MonoClass *scene_class = find_property_class(page, "RootWidget");
+static MonoObject *page_root(MonoObject *page) {
+  MonoClass *klass = find_property_class(page, "RootWidget");
 
-  if (!scene_class)
+  return klass ? Get_Property<MonoObject *>(klass, page, "RootWidget")
+               : nullptr;
+}
+
+static MonoObject *child_by_name(MonoObject *root, const char *name) {
+  MonoClass *finder = find_method_class(root, "FindChildByName", 1);
+
+  return finder ? Invoke<MonoObject *>(pui_img, finder, root, "FindChildByName",
+                                       mono_string_new(Root_Domain, name))
+                : nullptr;
+}
+
+static const HintItem *shoulder_hints(size_t &count) {
+  static const HintItem order[] = {{kGuideL1, "Move Up"},
+                                   {kGuideR1, "Move Down"}};
+  static const HintItem tabs[] = {{kGuideL1, "Previous File"},
+                                  {kGuideR1, "Next File"}};
+  static const HintItem removal[] = {{kGuideSquare, "Remove"}};
+
+  count = ARRAY_COUNT(order);
+
+  if (open_page == "auto_payloads" || open_page == "overlay_order" ||
+      open_page == kFolderSortKey)
+    return order;
+
+  if (open_page == "cheats" && cheat_tab_count() > 1)
+    return tabs;
+
+  count = ARRAY_COUNT(removal);
+
+  return open_page == "pkg_queue" && !pkg_queue_rows.empty() ? removal
+                                                             : nullptr;
+}
+
+static void spawn_right_hint(MonoObject *root) {
+  size_t count = 0;
+  const HintItem *shoulder = shoulder_hints(count);
+
+  if (!shoulder)
     return;
 
-  MonoObject *root =
-      Get_Property<MonoObject *>(scene_class, page, "RootWidget");
+  MonoObject *guide =
+      build_hint_guide(root, kHintRightName, shoulder, count, kHintRightStart);
 
-  if (!root)
+  if (!guide)
     return;
 
-  if (MonoClass *finder = find_method_class(root, "FindChildByName", 1))
-    if (Invoke<MonoObject *>(pui_img, finder, root, "FindChildByName",
-                             mono_string_new(Root_Domain, kHintName)))
+  if (hint_right)
+    mono_gchandle_free(hint_right);
+
+  hint_right = mono_gchandle_new(guide, 1);
+  hint_right_width = 0.0f;
+  hint_right_checks = kHintRightSettle;
+}
+
+void sync_right_hint(MonoObject *page) {
+  size_t count = 0;
+  MonoObject *root = page_root(page);
+  MonoObject *shown = root ? child_by_name(root, kHintRightName) : nullptr;
+
+  if (!root || (shown != nullptr) == (shoulder_hints(count) != nullptr))
+    return;
+
+  if (!shown) {
+    spawn_right_hint(root);
+    return;
+  }
+
+  for (auto handle = hint_widgets.begin(); handle != hint_widgets.end();
+       ++handle)
+    if (handle_target(*handle) == shown) {
+      remove_widget(&*handle);
+      hint_widgets.erase(handle);
       return;
+    }
+}
+
+void spawn_hint_strip(MonoObject *page) {
+  MonoObject *root = page_root(page);
+
+  if (!root || child_by_name(root, kHintName))
+    return;
 
   static const HintItem left[] = {{kGuideEnter, "Select"},
                                   {kGuideBack, "Back"},
                                   {kGuideTriangle, "Refresh"}};
-
-  static const HintItem right[] = {{kGuideL1, "Move Up"},
-                                   {kGuideR1, "Move Down"}};
 
   static const HintItem confirm[] = {{kGuideEnter, "Confirm"},
                                      {kGuideBack, "Back"}};
@@ -173,38 +239,7 @@ void spawn_hint_strip(MonoObject *page) {
 
   build_hint_guide(root, kHintName, sorting ? confirm : left, count, kHintLeft);
 
-  static const HintItem tabs[] = {{kGuideL1, "Previous File"},
-                                  {kGuideR1, "Next File"}};
-
-  static const HintItem removal[] = {{kGuideSquare, "Remove"}};
-
-  const HintItem *shoulder = nullptr;
-  size_t shoulder_count = ARRAY_COUNT(right);
-
-  if (open_page == "auto_payloads" || open_page == "overlay_order" || sorting) {
-    shoulder = right;
-  } else if (open_page == "cheats" && cheat_tab_count() > 1) {
-    shoulder = tabs;
-  } else if (open_page == "pkg_queue" && !pkg_queue_rows.empty()) {
-    shoulder = removal;
-    shoulder_count = ARRAY_COUNT(removal);
-  }
-
-  if (!shoulder)
-    return;
-
-  MonoObject *guide = build_hint_guide(root, kHintRightName, shoulder,
-                                       shoulder_count, kHintRightStart);
-
-  if (!guide)
-    return;
-
-  if (hint_right)
-    mono_gchandle_free(hint_right);
-
-  hint_right = mono_gchandle_new(guide, 1);
-  hint_right_width = 0.0f;
-  hint_right_checks = kHintRightSettle;
+  spawn_right_hint(root);
 }
 
 void align_right_hints() {

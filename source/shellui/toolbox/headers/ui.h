@@ -74,6 +74,7 @@ constexpr int kSliderSettleFrames = 20;
 constexpr int kTransitionFade = 1;
 constexpr int kRefreshPushDelay = 24;
 constexpr int kRefreshQueueDelay = 2;
+constexpr unsigned kLiveFrames = 15;
 constexpr int kPadSquare = 0x10;
 constexpr int kPadTriangle = 0x20;
 constexpr int kPadL1 = 0x400;
@@ -100,14 +101,29 @@ constexpr float kSliderBoundDigit = 10.0f;
 constexpr int kSliderValueSize = 26;
 constexpr int kSliderBoundSize = 18;
 
-void queue_page_refresh(MonoObject *element, const char *page);
+struct WatchedPage {
+  std::string id;
+  std::string key;
+  std::string title;
+
+  bool operator==(const WatchedPage &) const = default;
+};
+
+bool page_updated(const WatchedPage &shown);
+void watch_open_page();
+
+void queue_page_refresh(MonoObject *element, const char *page,
+                        bool live = false);
 void run_pending_page_refresh();
+MonoObject *page_element(MonoObject *manager, const std::string &id);
+void sync_row_values(MonoObject *manager);
 void sync_debug_row();
 extern uint32_t refresh_manager;
 
 void align_right_hints();
 void drop_hint_strip();
 void spawn_hint_strip(MonoObject *page);
+void sync_right_hint(MonoObject *page);
 MonoObject *find_descendant(MonoObject *widget, const char *name,
                             int depth = 0);
 MonoObject *widget_child_at(MonoObject *widget, int index);
@@ -115,6 +131,7 @@ MonoObject *widget_child_at(MonoObject *widget, int index);
 void flush_sliders();
 void focus_slider(size_t index);
 void save_sliders();
+void reload_sliders();
 size_t slider_spec_index(const std::string &id);
 void spawn_slider(MonoObject *page, size_t index, int row_index);
 void track_slider_element(size_t index, MonoObject *element);
