@@ -41,6 +41,7 @@ extern void (*option_add)(MonoObject *, MonoString *, uint64_t, uint64_t,
                           MonoString *, MonoString *);
 
 void sync_debug_gates();
+void queue_trophy_hooks(MonoImage *platform);
 void run_shortcut();
 MonoObject *resource_stream_detour(MonoObject *instance, MonoString *name);
 uint64_t pad_event_detour(uint64_t event, uint64_t b, uint64_t c, uint64_t d,

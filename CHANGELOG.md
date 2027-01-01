@@ -199,6 +199,10 @@ Every release of nexHEN, newest first. Each version is split into changes for bo
 
 - The FPS counter no longer depends on firmware 11.00. It finds what it needs in the console's own video library, so it can work on other firmware too, including older ones such as 4.73 and 5.05, where that library is built differently. ([#144](https://github.com/ItsJokerZz/nexHEN/issues/144))
 
+#### Trophy fixes
+
+- Trophies earned without PSN now show a date and time. The PS4 only shows the time from a protected clock that it sets through PSN, and shows "-" when that clock was never set. nexHEN now shows the time from the console's normal clock in that case, also for trophies you already earned. ([#206](https://github.com/ItsJokerZz/nexHEN/issues/206))
+
 </details>
 
 <br>
