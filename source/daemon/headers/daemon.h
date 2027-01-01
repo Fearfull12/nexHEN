@@ -39,6 +39,9 @@ along with this program; see the file COPYING. If not, see
 #define NIGHTLY_URL                                                            \
   "https://nightly.link/ItsJokerZz/nexHEN/workflows/build.yml/nightly/" NAME   \
   "-" PLATFORM_NAME ".zip"
+#define KSTUFF_URL                                                             \
+  "https://nightly.link/EchoStretch/kstuff-ng/workflows/build.yml/main/"       \
+  "kstuff-elf.zip"
 
 struct IpcListeners {
   int network = -1;
@@ -206,6 +209,7 @@ bool wants_120hz(const std::string &tid);
 constexpr size_t kHfrCodeRoom = 0x100;
 constexpr size_t kHfrDataRoom = 0x30;
 void allow_4k_output(const process_info &game);
+void keep_display_service_loaded();
 void enable_120hz(const process_info &game, uintptr_t code, uintptr_t address);
 void import_slots(pid_t pid, uint32_t skip, const char *const (&names)[2],
                   std::vector<uintptr_t> (&slots)[2], const char *folder = "");
@@ -242,6 +246,9 @@ public:
 
 bool start_update(const std::string &url, std::string &message);
 void start_update_check();
+#ifdef __PROSPERO__
+void start_kstuff_update(bool turned_on);
+#endif
 bool apply_update(const char *path, std::string &message);
 
 #ifdef __ORBIS__

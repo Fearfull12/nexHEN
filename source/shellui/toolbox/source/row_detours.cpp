@@ -550,6 +550,8 @@ int on_press_detour(MonoObject *Instance, MonoObject *element, MonoObject *e) {
     ipc_send(SET_SETTING, {"memory.ps4_games"});
   } else if (id == "id_config_power_skip_rest") {
     ipc_send(SET_SETTING, {"power.skip_rest"});
+  } else if (id == "id_config_debug_update_kstuff") {
+    ipc_send(SET_SETTING, {"debug.update_kstuff"});
   } else if (id == "id_config_debug_log_regmgr") {
     ipc_send(SET_SETTING, {"debug.log_regmgr"});
     log_regmgr_keys = config_enabled("debug.log_regmgr");
@@ -737,6 +739,8 @@ int on_pre_create_detour(MonoObject *Instance, MonoObject *element) {
     enabled = config_enabled("memory.ps4_games");
   else if (id == "id_config_power_skip_rest")
     enabled = config_enabled("power.skip_rest");
+  else if (id == "id_config_debug_update_kstuff")
+    enabled = config_enabled("debug.update_kstuff");
   else if (id == "id_config_debug_log_regmgr")
     enabled = config_enabled("debug.log_regmgr");
   else if (id == "id_config_debug_debug_notis")

@@ -719,7 +719,9 @@ static bool download_to(const char *url, const char *path) {
   return downloader.fetch(url, path, false);
 }
 
-static bool download_update(const std::string &url, const char *path) {
+static bool download_update(const std::string &url, const char *path,
+                            const char *wanted = NAME "-" PLATFORM_NAME
+                                                      ".elf") {
   if (!download_to(url.c_str(), path))
     return false;
 
@@ -728,11 +730,10 @@ static bool download_update(const std::string &url, const char *path) {
                              file.size);
 
   if (!zip.starts_with("PK\x03\x04") ||
-      unzip_file(zip, NAME "-" PLATFORM_NAME ".elf", path))
+      unzip_file(zip, wanted, path))
     return true;
 
-  hen_log(ERROR, "[Update] %s has no " NAME "-" PLATFORM_NAME ".elf",
-          url.c_str());
+  hen_log(ERROR, "[Update] %s has no %s", url.c_str(), wanted);
   remove(path);
 
   return false;
@@ -799,22 +800,134 @@ bool start_update(const std::string &url, std::string &message) {
   return true;
 }
 
+static bool fetch_with_retries(const std::function<bool()> &fetch) {
+  for (int attempt = 0; attempt < UPDATE_CHECK_ATTEMPTS; ++attempt) {
+    if (attempt)
+      sleep(UPDATE_CHECK_DELAY);
+
+    if (fetch())
+      return true;
+  }
+
+  return false;
+}
+
+#ifdef __PROSPERO__
+
+static bool same_image(const MappedFile &image, const char *path) {
+  if (access(path, F_OK))
+    return false;
+
+  const MappedFile other(path, 0);
+
+  return other.size == image.size &&
+         !memcmp(other.data, image.data, image.size);
+}
+
+static void confirm_kstuff() {
+  if (access(KSTUFF_TRIAL_MARKER, F_OK))
+    return;
+
+  if (rename(KSTUFF_TRIAL_FILE, KSTUFF_LATEST_FILE))
+    hen_log(WARN, "[Kstuff] Could not keep the downloaded kstuff-ng: %s",
+            sce_error(errno).c_str());
+  else
+    hen_log(PASS, "[Kstuff] The downloaded kstuff-ng loaded properly");
+
+  unlink(KSTUFF_TRIAL_MARKER);
+}
+
+static bool keep_latest_kstuff(const char *path, bool &newer) {
+  const MappedFile image(path, 0);
+
+  if (!is_elf_header(image.data, image.size)) {
+    hen_log(WARN, "[Kstuff] The download is not an ELF (%zu bytes)",
+            image.size);
+    return false;
+  }
+
+  newer = !same_image(image, KSTUFF_LATEST_FILE);
+
+  if (!newer) {
+    hen_log(INFO, "[Kstuff] The downloaded kstuff-ng is up to date");
+    return true;
+  }
+
+  if (same_image(image, KSTUFF_TRIAL_FILE)) {
+    hen_log(WARN, "[Kstuff] The newest kstuff-ng did not load properly "
+                  "before, so it is not used");
+    notify("The newest kstuff did not load properly, so it is not used. Turn "
+           "Keep kstuff Updated off and on to try it again");
+    return false;
+  }
+
+  if (rename(path, KSTUFF_LATEST_FILE)) {
+    hen_log(ERROR, "[Kstuff] Could not save the newest kstuff-ng: %s",
+            sce_error(errno).c_str());
+    return false;
+  }
+
+  unlink(KSTUFF_TRIAL_FILE);
+  hen_log(PASS, "[Kstuff] Saved the newest kstuff-ng, %zu bytes, sha256 %s",
+          image.size, sha256_hex(image.data, image.size).c_str());
+
+  return true;
+}
+
+static void *kstuff_update_thread(void *turned_on) {
+  static const char staging[] = KSTUFF_LATEST_FILE ".tmp";
+  static std::mutex running;
+  std::lock_guard<std::mutex> guard(running);
+
+  confirm_kstuff();
+
+  if (!config_enabled("debug.update_kstuff"))
+    return nullptr;
+
+  if (turned_on) {
+    unlink(KSTUFF_TRIAL_FILE);
+    notify("Downloading the latest kstuff...");
+  }
+
+  const bool fetched = fetch_with_retries(
+      [] { return download_update(KSTUFF_URL, staging, "kstuff.elf"); });
+  bool newer = false;
+
+  if (!fetched)
+    hen_log(WARN, "[Kstuff] Could not download the newest kstuff-ng");
+
+  const bool kept = fetched && config_enabled("debug.update_kstuff") &&
+                    keep_latest_kstuff(staging, newer);
+
+  remove(staging);
+
+  if (kept && (newer || turned_on))
+    notify("The latest kstuff is ready. Restart the console to use it");
+  else if (!kept && turned_on && config_enabled("debug.update_kstuff"))
+    notify("The latest kstuff could not be downloaded. " NAME_SYM
+           " tries again after the next restart");
+
+  return nullptr;
+}
+
+void start_kstuff_update(bool turned_on) {
+  static char chosen;
+
+  spawn_thread(kstuff_update_thread, turned_on ? &chosen : nullptr);
+}
+
+#endif
+
 static void *update_check_thread(void *) {
   const bool nightly = config_enabled("debug.nightly");
   const char *channel = nightly ? "nightly" : "release";
   std::string head;
   Downloader downloader;
-  bool fetched = false;
-
-  for (int attempt = 0; attempt < UPDATE_CHECK_ATTEMPTS && !fetched;
-       ++attempt) {
-    if (attempt)
-      sleep(UPDATE_CHECK_DELAY);
-
-    fetched = nightly ? download_update(NIGHTLY_URL, UPDATE_FILE ".tmp")
-                      : downloader.fetch_text(UPDATE_URL, head,
-                                              UPDATE_CHECK_BYTES);
-  }
+  const bool fetched = fetch_with_retries([&] {
+    return nightly ? download_update(NIGHTLY_URL, UPDATE_FILE ".tmp")
+                   : downloader.fetch_text(UPDATE_URL, head,
+                                           UPDATE_CHECK_BYTES);
+  });
 
   if (!fetched) {
     hen_log(WARN, "[Update] Could not check for a newer %s build", channel);
@@ -883,6 +996,10 @@ void start_update_check() {
   if (!access(UPDATE_CHECKED_MARKER, F_OK) ||
       !touch_file(UPDATE_CHECKED_MARKER))
     return;
+
+#ifdef __PROSPERO__
+  start_kstuff_update(false);
+#endif
 
   spawn_thread(update_check_thread);
 }

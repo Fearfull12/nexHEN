@@ -122,6 +122,8 @@ Turn each one on or off in **Configuration > Services**; defaults are in [config
 
 **PS5**: kstuff-ng is bundled and loaded with nexHEN. It has one build for 13.60 and below and one for 14.00 and up, and nexHEN picks the right one for your firmware. To use another kstuff build, put it at `/data/nexHEN/assets/services/kstuff.elf`.
 
+To always have the newest kstuff-ng, turn on **Keep kstuff Updated** in **Debug Settings > nexHEN**. nexHEN then downloads the latest build, which can be newer than the last release, and uses it from the next restart instead of your own or the built-in one. Your own file is not changed, and turning the switch off goes back to it. If the console crashes while a downloaded build is loading, the next boot doesn't use that build.
+
 > [!IMPORTANT]
 > Each service is its own project. Report a problem with a service in that service's repository, linked above, unless you are sure nexHEN causes it; those go to the [nexHEN issues](https://github.com/ItsJokerZz/nexHEN/issues/new/choose). Never report them to John Törnblom or the ps4-payload-dev and ps5-payload-dev projects.
 

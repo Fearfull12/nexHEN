@@ -119,6 +119,10 @@ static inline void hen_tmp_prepare() {
 #define THREAD_REGISTRY SYS_TMP "shellui.threads"
 #define EXTENDED_MEMORY_FILE SYS_TMP "extended_memory.txt"
 
+#define KSTUFF_LATEST_FILE ASSETS_DIR "kstuff-ng-latest.elf"
+#define KSTUFF_TRIAL_FILE ASSETS_DIR "kstuff-ng-trial.elf"
+#define KSTUFF_TRIAL_MARKER SYS_TMP "kstuff_trial"
+
 #define RNPS_DUMPER_FILE "rnps-dumper.elf"
 #define RNPS_DUMP_DIR "/data/rnps_dumps/"
 

@@ -144,6 +144,7 @@ The console's own debug settings, behind a one-time warning. A **nexHEN** sectio
 | Debug Logs | Writes detailed debug lines to the logs; off keeps the logs short. On by default |
 | Nightly Builds | Updates install the latest nightly build instead of the latest release. **Update nexHEN** turns it on or off to match the channel you pick. Off by default |
 | Auto Update | The first time nexHEN loads after a boot, a newer build of the chosen channel is downloaded and installed; off only shows a notification. On by default |
+| Keep kstuff Updated | **PS5:** turning it on downloads the newest kstuff-ng build, and nexHEN looks for a newer one the first time it loads after a boot. A new build is used from the next restart. Off uses your own kstuff, or the built-in one. Off by default |
 | Disable Rest Mode Support | When the console wakes from rest, nexHEN unloads: ShellUI is left stock and the daemon exits. Off by default |
 | Dump System UI Bundles | **PS5:** runs [rnps-dumper](https://github.com/ps-payload-dev/rnps-dumper), which decrypts every system UI bundle to `/data/rnps_dumps/`; a notification says when it is done |
 | Log Registry Reads | **PS5:** logs every registry key ShellUI reads; off again the next time nexHEN loads |

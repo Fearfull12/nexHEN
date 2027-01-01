@@ -379,6 +379,11 @@ Reply setting(Request &request) {
     mount_drives(saved, message);
   }
 
+#ifdef __PROSPERO__
+  if (key == "debug.update_kstuff" && saved)
+    start_kstuff_update(true);
+#endif
+
   return ok(saved ? "1" : "0");
 }
 

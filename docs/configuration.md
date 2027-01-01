@@ -186,6 +186,7 @@ Whole numbers from 0 to 255; `background.a` is the background opacity from 0 to 
 | `debug_logs` | Debug Logs: writes detailed debug lines to the logs; turn it off to keep the logs short | `true` |
 | `nightly` | Nightly Builds: updates and the update check use the latest build of the nightly branch instead of the latest release; set by the choice in **Update nexHEN** | `false` |
 | `auto_update` | Auto Update: the first time nexHEN loads after a boot, a newer build of the chosen channel is downloaded and installed; `false` only shows a notification | `true` |
+| `update_kstuff` | Keep kstuff Updated, PS5 only: turning it on downloads the newest [kstuff-ng](https://github.com/EchoStretch/kstuff-ng) build, and the first load after every boot downloads a newer one if there is one; a downloaded build is used from the next restart. `false` uses your own `assets/services/kstuff.elf`, or the built-in kstuff without one | `false` |
 | `no_rest` | Disable Rest Mode Support: when the console wakes from rest, nexHEN unloads; ShellUI is left stock and the daemon exits | `false` |
 
 ### [general.home_screen]

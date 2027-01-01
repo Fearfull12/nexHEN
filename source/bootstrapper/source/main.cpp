@@ -798,11 +798,42 @@ static kstuff_build kstuff_for(uint32_t fw) {
   return {"kstuff-ng.elf", kstuff_ng_elf_start, kstuff_ng_elf_size};
 }
 
+static bool hold_latest_kstuff() {
+  std::vector<uint8_t> image;
+
+  if (!config_enabled("debug.update_kstuff") ||
+      !read_payload(KSTUFF_LATEST_FILE, image) ||
+      !is_elf_header(image.data(), image.size()))
+    return false;
+
+  if (!touch_file(KSTUFF_TRIAL_MARKER) ||
+      rename(KSTUFF_LATEST_FILE, KSTUFF_TRIAL_FILE)) {
+    hen_log(WARN, "[Kstuff] Could not prepare the downloaded kstuff-ng: %s",
+            sce_error(errno).c_str());
+    unlink(KSTUFF_TRIAL_MARKER);
+
+    return false;
+  }
+
+  for (const char *path : {KSTUFF_TRIAL_FILE, ASSETS_DIR}) {
+    const int fd = open(path, O_RDONLY);
+
+    if (fd < 0)
+      continue;
+
+    fsync(fd);
+    close(fd);
+  }
+
+  return true;
+}
+
 static void load_kstuff() {
   uint32_t firmware = kernel_get_fw_version() >> 16;
   std::vector<uint8_t> custom;
+  const bool latest = hold_latest_kstuff();
 
-  if (read_payload(SERVICES_DIR "kstuff.elf", custom) &&
+  if (!latest && read_payload(SERVICES_DIR "kstuff.elf", custom) &&
       is_elf_header(custom.data(), custom.size())) {
     hen_log(INFO, "[Boot] Firmware %x.%02x, using %s", firmware >> 8,
             firmware & 0xff, SERVICES_DIR "kstuff.elf");
@@ -811,10 +842,12 @@ static void load_kstuff() {
       hen_log(ERROR, "[Kstuff] kstuff.elf could not be started");
   } else {
     const kstuff_build kstuff = kstuff_for(firmware);
-    const std::string path = std::string(ASSETS_DIR) + kstuff.file;
+    const std::string path = latest
+                                 ? KSTUFF_TRIAL_FILE
+                                 : std::string(ASSETS_DIR) + kstuff.file;
 
     hen_log(INFO, "[Boot] Firmware %x.%02x, using %s", firmware >> 8,
-            firmware & 0xff, kstuff.file);
+            firmware & 0xff, path.c_str());
 
     if (!run_payload(kstuff.file, 0, path.c_str(), kstuff.start, kstuff.size))
       hen_log(ERROR, "[Kstuff] %s could not be started", kstuff.file);
@@ -829,6 +862,7 @@ static void load_kstuff() {
     }
   }
 
+  unlink(KSTUFF_TRIAL_MARKER);
   hen_log(ERROR, "[Boot] Kernel patches are not active 10 seconds after "
                  "kstuff was started");
 }
