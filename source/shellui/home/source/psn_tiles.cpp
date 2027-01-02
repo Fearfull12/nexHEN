@@ -43,7 +43,7 @@ static uint32_t saved_closed[16];
 static unsigned saved_count, saved_closed_count;
 static int psn_applied = -1;
 
-static int list_count(MonoObject *list) {
+int list_count(MonoObject *list) {
   MonoObject *boxed =
       list ? get_property_object(mono_object_get_class(list), list, "Count")
            : nullptr;
@@ -51,13 +51,13 @@ static int list_count(MonoObject *list) {
   return boxed ? *(int *)mono_object_unbox(boxed) : 0;
 }
 
-static MonoObject *list_item(MonoObject *list, int index) {
+MonoObject *list_item(MonoObject *list, int index) {
   void *args[] = {&index};
 
   return call_method(list, "get_Item", 1, args);
 }
 
-static bool list_has(MonoObject *list, MonoObject *item) {
+bool list_has(MonoObject *list, MonoObject *item) {
   void *args[] = {item};
   MonoObject *found = call_method(list, "Contains", 1, args);
 
@@ -96,7 +96,7 @@ static void forget_icons() {
   saved_count = saved_closed_count = 0;
 }
 
-static MonoObject *system_area_panel() {
+MonoObject *system_area_panel() {
   MonoObject *manager =
       app_singleton("Sce.Vsh.ShellUI.TopMenu", "SystemAreaManager");
 

@@ -260,9 +260,11 @@ static bool queue_toolbox_hooks(MonoImage *corlib) {
                         (void *)&ps_plus_launch_url_detour))
       hen_log(WARN, "[Toolbox] PS Plus launch address unavailable; the "
                     "shortcut relies on LaunchPlugin");
-  } else
-    hen_log(WARN, "[Toolbox] No PS Plus tile on this firmware; the toolbox is "
-                  "in Settings only");
+  } else if (!add_feature(AppSystem_img, "Sce.Vsh.ShellUI.TopMenu",
+                          "SystemAreaIconSetting", "IconKeyEventReceived", 2,
+                          (void *)&system_tile_key_detour, &system_tile_hook))
+    hen_log(WARN, "[Toolbox] No home screen tile on this firmware; the toolbox "
+                  "is in Settings only");
 
   ok &= add_feature(AppSystem_img, "Sce.Vsh.ShellUI.Settings.SettingsRoot",
                     "SettingsRootHandler", "OnPress", 2,

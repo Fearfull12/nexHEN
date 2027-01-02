@@ -70,10 +70,16 @@ void library_area_detour(MonoObject *panel, void *area, void *focus,
 void settings_row_detour(MonoObject *list, MonoObject *element);
 void quick_menu_items_detour(MonoObject *panel);
 unsigned drop_psn_menu_items(MonoObject *list);
+int list_count(MonoObject *list);
+MonoObject *list_item(MonoObject *list, int index);
+bool list_has(MonoObject *list, MonoObject *item);
+MonoObject *system_area_panel();
 void ps_plus_launch_detour(MonoObject *);
 MonoString *ps_plus_launch_url_detour(MonoObject *);
 void start_settings_detour(MonoObject *instance);
-extern unsigned ps_plus_text_hook, ps_plus_signup_hook;
+extern unsigned ps_plus_text_hook, ps_plus_signup_hook, system_tile_hook;
+void system_tile_key_detour(MonoObject *icon, MonoObject *sender,
+                            MonoObject *event);
 MonoObject *ps_plus_panel_detour(MonoObject *plugin);
 MonoObject *ps_plus_signup_detour(MonoObject *plugin);
 void refresh_ps_plus_caption();

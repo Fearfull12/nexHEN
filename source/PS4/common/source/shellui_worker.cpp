@@ -536,6 +536,12 @@ static int install_features(pid_t pid, const struct shellui_context *c) {
     int prepared = f->kind == 1 ? (detour_function(pid, &f->code.hook) ? 0 : -1)
                                 : prepare_patch(pid, &f->code.patch);
 
+    if (prepared && f->kind == 1 && errno == ENOTSUP &&
+        !f->code.hook.trampoline) {
+      LOG_PRINTF("[Mono] Feature %u cannot be hooked here; skipped\n", i);
+      continue;
+    }
+
     if (prepared) {
       LOG_PRINTF("[Mono] Feature %u preparation failed: %s\n", i,
                  sce_error(errno).c_str());
@@ -552,6 +558,9 @@ static int install_features(pid_t pid, const struct shellui_context *c) {
 
   for (unsigned i = 0; i < c->feature_count; ++i) {
     struct shellui_feature *f = &features[i];
+
+    if (f->kind == 1 && !f->code.hook.trampoline)
+      continue;
 
     if (f->kind == 1)
       f->code.hook.installed = 1;
