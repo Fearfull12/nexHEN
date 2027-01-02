@@ -279,7 +279,7 @@ void show_fps() {
 | --- | --- | --- |
 | `0` | none | Reload ShellUI |
 | `1` | none | Restart the daemon |
-| `2` | number: `0` release, `1` nightly | Update nexHEN |
+| `2` | number: `0` release, `1` nightly, `2` previous build | Update nexHEN, or go back to the build from before the last update |
 | `3` | none | Sync the clock |
 | `4` | none | Get ready for rest mode |
 | `5` | number: a cheat's place in the cheat list, from 0 | Turn a cheat on or off |

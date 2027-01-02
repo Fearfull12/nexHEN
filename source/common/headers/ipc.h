@@ -76,7 +76,11 @@ enum action_kind : int32_t {
   ACTION_UNLOAD
 };
 
-enum update_channel : int32_t { UPDATE_RELEASE, UPDATE_NIGHTLY };
+enum update_channel : int32_t {
+  UPDATE_RELEASE,
+  UPDATE_NIGHTLY,
+  UPDATE_PREVIOUS
+};
 enum progress_kind : int32_t {
   PROGRESS_FILES,
   PROGRESS_BYTES,

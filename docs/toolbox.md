@@ -62,7 +62,8 @@ A page updates by itself while it is open, for example when a package is added, 
 - **Debug Settings**: the console's own debug settings, behind a one-time warning, with a **nexHEN** section at the top
 - **Update nexHEN**: asks **NIGHTLY** or **RELEASE**, remembers the choice in **Nightly Builds**, then downloads `nexHEN-PS4.elf` or `nexHEN-PS5.elf` from the latest nightly build (through [nightly.link](https://nightly.link)) or the latest GitHub release and loads it when its version and build are newer than the running one. **RELEASE** also goes back to the latest release from a newer nightly (needs the ELF Loader on)
   - Once per boot nexHEN checks the latest release in the background and shows a notification when it is newer than the running one
-  - The download is kept as `/data/nexHEN/latest.elf`. Each time nexHEN loads, it starts that file instead if it is newer, and deletes it if it is older, so a build you send yourself is never replaced by a stale one
+  - The download is kept as `/data/nexHEN/latest.elf`. Each time nexHEN loads, it starts that file instead if it is newer. If it is older, it becomes the previous build, so a build you send yourself is never replaced by a stale one
+  - When an update replaces `latest.elf`, the old one is kept as `/data/nexHEN/previous.elf`, and **Restore Previous Build** in [Debug Settings](#debug-settings) goes back to it. A build you send yourself is not kept
   - To boot the build you send even when `latest.elf` is newer, set [`load_latest`](configuration.md#generaldebug) to `false`
 - **About**: version and build
   - **Credits**, **Testers**, **References**
@@ -146,6 +147,7 @@ The console's own debug settings, behind a one-time warning. A **nexHEN** sectio
 | Debug Logs | Writes detailed debug lines to the logs; off keeps the logs short. On by default |
 | Nightly Builds | Updates install the latest nightly build instead of the latest release. **Update nexHEN** turns it on or off to match the channel you pick. Off by default |
 | Auto Update | The first time nexHEN loads after a boot, a newer build of the chosen channel is downloaded and installed; off only shows a notification. On by default |
+| Restore Previous Build | Loads the build from before the last update and keeps the current one in its place, so pressing it again switches back. It turns Auto Update off, so the newer build does not return after a boot |
 | Keep kstuff Updated | **PS5:** turning it on downloads the newest kstuff-ng build, and nexHEN looks for a newer one the first time it loads after a boot. A new build is used from the next restart. Off uses your own kstuff, or the built-in one. Off by default |
 | Disable kstuff | **PS5:** nexHEN no longer loads kstuff from the next restart, so you can load your own or go without. Homebrew and fake packages need one. Off by default |
 | Disable Rest Mode Support | When the console wakes from rest, nexHEN unloads: ShellUI is left stock and the daemon exits. Off by default |

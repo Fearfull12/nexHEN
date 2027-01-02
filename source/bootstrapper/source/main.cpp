@@ -237,10 +237,12 @@ static bool launch_latest() {
   const int order = compare_release(latest, running);
 
   if (latest.build < 0 || order < 0) {
-    hen_log(INFO, "[Update] Removing " UPDATE_FILE " (%s); %s is newer",
+    hen_log(INFO, "[Update] Not loading " UPDATE_FILE " (%s); %s is newer",
             latest.build < 0 ? "no release tag" : release_text(latest).c_str(),
             release_text(running).c_str());
-    unlink(UPDATE_FILE);
+
+    if (latest.build < 0 || rename(UPDATE_FILE, PREVIOUS_FILE))
+      unlink(UPDATE_FILE);
 
     return false;
   }

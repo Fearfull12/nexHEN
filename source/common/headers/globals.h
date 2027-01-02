@@ -84,6 +84,7 @@ static inline void hen_tmp_prepare() {
 #define PAYLOADS_INI HEN_DIRECTORY "payloads.ini"
 #define PLUGINS_INI HEN_DIRECTORY "plugins.ini"
 #define UPDATE_FILE HEN_DIRECTORY "latest.elf"
+#define PREVIOUS_FILE HEN_DIRECTORY "previous.elf"
 
 #define ASSETS_DIR HEN_DIRECTORY "assets/"
 #define SERVICES_DIR ASSETS_DIR "services/"

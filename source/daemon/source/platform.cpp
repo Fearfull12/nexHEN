@@ -228,6 +228,21 @@ bool mount_drives(bool wanted, std::string &message) {
 #endif
 }
 
+static void keep_previous_build(const release_tag &running) {
+  const MappedFile latest(UPDATE_FILE, 0);
+  const release_tag tag = image_release(latest.data, latest.size);
+
+  if (tag.build < 0 || compare_release(tag, running))
+    return;
+
+  if (rename(UPDATE_FILE, PREVIOUS_FILE))
+    hen_log(WARN, "[Update] Could not keep %s as " PREVIOUS_FILE ": %s",
+            release_text(running).c_str(), sce_error(errno).c_str());
+  else
+    hen_log(INFO, "[Update] Kept %s as " PREVIOUS_FILE,
+            release_text(running).c_str());
+}
+
 bool apply_update(const char *path, std::string &message, bool allow_older) {
 #ifdef __ORBIS__
   if (!config_enabled("services.elfldr")) {
@@ -261,6 +276,8 @@ bool apply_update(const char *path, std::string &message, bool allow_older) {
   hen_log(PASS, "[Update] Accepted %s (%zu bytes), running %s",
           release_text(update).c_str(), image.size,
           release_text(running).c_str());
+
+  keep_previous_build(running);
 
   if (rename(path, UPDATE_FILE))
     hen_log(WARN,

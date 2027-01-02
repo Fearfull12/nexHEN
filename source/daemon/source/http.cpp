@@ -741,26 +741,40 @@ static bool download_update(const std::string &url, const char *path,
 
 static std::atomic<bool> update_running{false};
 static std::string update_source;
-static bool update_to_release = false;
 
 static void *update_thread(void *) {
   std::string url = update_source;
   std::string message;
+  const bool previous = url == PREVIOUS_FILE;
+  const bool automatic = previous && config_enabled("debug.auto_update");
+  bool ready = false;
 
-  hen_log(INFO, "[Update] Downloading %s", url.c_str());
-  notify("Downloading the latest " NAME_SYM "...");
-  begin_progress(SHELLUI_ROW_UPDATE, true);
+  if (previous) {
+    ready = !rename(PREVIOUS_FILE, UPDATE_FILE ".tmp");
+  } else {
+    hen_log(INFO, "[Update] Downloading %s", url.c_str());
+    notify("Downloading the latest " NAME_SYM "...");
+    begin_progress(SHELLUI_ROW_UPDATE, true);
+    ready = download_update(url, UPDATE_FILE ".tmp");
+    end_progress();
+  }
 
-  const bool downloaded = download_update(url, UPDATE_FILE ".tmp");
+  if (ready && automatic)
+    toggle_config("debug.auto_update", 0);
 
-  end_progress();
-
-  if (!downloaded) {
-    notify("The update download failed");
-  } else if (!apply_update(UPDATE_FILE ".tmp", message, update_to_release)) {
+  if (!ready) {
+    notify(previous ? "There is no previous build to go back to"
+                    : "The update download failed");
+  } else if (!apply_update(UPDATE_FILE ".tmp", message,
+                           previous || url == UPDATE_URL)) {
     hen_log(INFO, "[Update] %s", message.c_str());
     notify("%s", message.c_str());
-    remove(UPDATE_FILE ".tmp");
+
+    if (!previous || rename(UPDATE_FILE ".tmp", PREVIOUS_FILE))
+      remove(UPDATE_FILE ".tmp");
+
+    if (automatic)
+      toggle_config("debug.auto_update", 1);
   }
 
   update_running = false;
@@ -769,7 +783,7 @@ static void *update_thread(void *) {
 }
 
 bool start_update(const std::string &url, std::string &message) {
-  if (!url.empty() && !url.starts_with("http://") &&
+  if (!url.empty() && url != PREVIOUS_FILE && !url.starts_with("http://") &&
       !url.starts_with("https://")) {
     message = "Expected an http or https link";
     return false;
@@ -780,8 +794,7 @@ bool start_update(const std::string &url, std::string &message) {
     return false;
   }
 
-  update_to_release = url.empty();
-  update_source = update_to_release ? UPDATE_URL : url;
+  update_source = url.empty() ? UPDATE_URL : url;
 
   pthread_t thread;
 
@@ -797,7 +810,8 @@ bool start_update(const std::string &url, std::string &message) {
   }
 
   pthread_detach(thread);
-  message = "Downloading " + update_source;
+  message = url == PREVIOUS_FILE ? "Going back to the previous build"
+                                 : "Downloading " + update_source;
 
   return true;
 }

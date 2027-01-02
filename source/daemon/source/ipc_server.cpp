@@ -593,8 +593,12 @@ Reply action(Request &request) {
     return unload();
 
   case ACTION_UPDATE:
-    if (number_arg(request, 1, value))
+    if (number_arg(request, 1, value)) {
+      if (value == UPDATE_PREVIOUS)
+        return done(start_update(PREVIOUS_FILE, message), message);
+
       toggle_config("debug.nightly", value == UPDATE_NIGHTLY);
+    }
 
     return done(start_update(config_enabled("debug.nightly") ? NIGHTLY_URL
                                                              : std::string(),

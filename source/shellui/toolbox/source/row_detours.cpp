@@ -145,6 +145,12 @@ void settings_press_detour(MonoObject *instance, MonoObject *element,
       return;
     }
 
+    if (id == "id_button_previous_build") {
+      send_update(UPDATE_PREVIOUS);
+
+      return;
+    }
+
     if (id == "id_remote_play") {
       MonoRoot manager(
           app_singleton("Sce.Vsh.ShellUI.Settings.Core", "UIManager"));
@@ -457,6 +463,8 @@ int on_press_detour(MonoObject *Instance, MonoObject *element, MonoObject *e) {
       close_folder_pages(editing ? 1 : 2);
   } else if (id == "id_button_update_toolbox") {
     open_update_prompt(current_setting_page());
+  } else if (id == "id_button_previous_build") {
+    send_update(UPDATE_PREVIOUS);
   } else if (id == "id_datetime_update") {
     ipc_send(ACTION, {(int32_t)ACTION_SYNC_CLOCK});
   } else if (id == "id_dl_cheats") {

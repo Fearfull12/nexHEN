@@ -25,6 +25,10 @@ Every release of nexHEN, newest first. Each version is split into changes for bo
 
 ### Both consoles
 
+#### Toolbox
+
+- **Restore Previous Build**, in **Debug Settings > nexHEN**, goes back to the build from before the last update. nexHEN now keeps that build as `previous.elf` next to `latest.elf`. Pressing it again switches back. It turns **Auto Update** off, so the newer build does not return after a boot.
+
 #### Toolbox fixes
 
 - The toolbox answers right away after the console wakes from rest mode. Waking closes nexHEN's network connections, and nexHEN kept trying the closed one for a few seconds before it opened a new one. It now opens a new one straight away, and the toolbox's own connection is no longer closed with it. ([#207](https://github.com/ItsJokerZz/nexHEN/pull/207))

@@ -86,7 +86,7 @@ int toolbox_command(const std::string &id) {
   if (id == "id_clear_pkg_queue")
     return ACTION | ACTION_PKG_QUEUE_REMOVE << kToolboxShift;
 
-  if (id == "id_button_update_toolbox")
+  if (id == "id_button_update_toolbox" || id == "id_button_previous_build")
     return ACTION | ACTION_UPDATE << kToolboxShift;
 
   if (id == "id_datetime_update")
