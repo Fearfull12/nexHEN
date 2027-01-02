@@ -367,6 +367,7 @@ struct shellui_set_request {
 
 int worker_start(pid_t pid, uint8_t *elf, size_t elf_size);
 int worker_stop(pid_t pid, uintptr_t context);
+uintptr_t worker_left_behind(pid_t pid);
 int worker_adopt(pid_t pid, uintptr_t context);
 void worker_forget(void);
 void worker_flush_logs(void);
