@@ -214,7 +214,8 @@ std::optional<std::string> device_value(size_t kind,
 
   switch (kind) {
   case kOperationMode:
-    return first_of(shown, "Base");
+    return first_of(
+        shown, sceKernelIsNeoMode && sceKernelIsNeoMode() > 0 ? "NEO" : "Base");
 
   case kMacAddress:
     return present(first_of(

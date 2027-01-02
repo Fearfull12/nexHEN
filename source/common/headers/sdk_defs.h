@@ -349,6 +349,7 @@ __attribute__((weak)) int sceKernelGetThreadName(uint32_t tid, char *name);
 
 __attribute__((weak)) int sceKernelGetHwSerialNumber(char *out);
 int sceKernelGetHwModelName(char *out);
+__attribute__((weak)) int sceKernelIsNeoMode(void);
 int sceSystemServiceParamGetString(int id, char *value, size_t size);
 
 struct SceSystemServiceDisplaySafeAreaInfo {
