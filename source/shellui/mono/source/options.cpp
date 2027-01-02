@@ -44,6 +44,7 @@ along with this program; see the file COPYING. If not, see
 #include "utilities.h"
 
 #include <cmath>
+#include <deque>
 #include <sys/syscall.h>
 
 namespace {
@@ -248,6 +249,76 @@ unsigned title_name_hook;
 static MonoObject *option_cheats_owner;
 void (*option_add)(MonoObject *, MonoString *, uint64_t, uint64_t, MonoString *,
                    MonoString *);
+unsigned option_press_hook, option_titles_hook;
+MonoClass *option_item_class;
+
+constexpr char kCheatsOption[] = "★ Cheats & Patches";
+constexpr char kDeleteUpdateOption[] = "★ Delete Update";
+constexpr size_t kOptionLinks = 32;
+
+struct OptionLink {
+  uint32_t item;
+  std::string target;
+};
+
+static std::deque<OptionLink> option_links;
+
+static void link_option(MonoObject *item, const std::string &target) {
+  if (!item)
+    return;
+
+  if (option_links.size() == kOptionLinks) {
+    release_handle(&option_links.front().item);
+    option_links.pop_front();
+  }
+
+  option_links.push_back({mono_gchandle_new(item, 0), target});
+}
+
+void release_option_links() {
+  for (OptionLink &link : option_links)
+    release_handle(&link.item);
+
+  option_links.clear();
+}
+
+static bool new_option(MonoObject *factory, MonoString *title, const char *text,
+                       const std::string &target) {
+  MonoRoot label((MonoObject *)mono_string_new(Root_Domain, text));
+
+  if (!label.get())
+    return false;
+
+  if (option_add) {
+    MonoRoot uri((MonoObject *)mono_string_new(Root_Domain, target.c_str()));
+
+    if (!uri.get())
+      return false;
+
+    option_add(factory, (MonoString *)label.get(), 0, 0, title,
+               (MonoString *)uri.get());
+
+    return true;
+  }
+
+  MonoRoot item(new_instance(option_item_class));
+  MonoObject *list = get_field_value(factory, "m_menuItemList");
+
+  if (!item.get() || !list ||
+      !set_property_value(item.get(), "Text", label.get()))
+    return false;
+
+  void *args[] = {item.get()};
+  int ok = 0;
+
+  invoke_managed(find_method(mono_object_get_class(list), "Add", 1), list, args,
+                 &ok);
+
+  if (ok)
+    link_option(item.get(), target);
+
+  return ok;
+}
 
 static bool game_title(const std::string &id) {
   static constexpr const char *games[] = {"CUSA", "SCES", "SCUS", "SLES",
@@ -260,21 +331,20 @@ static bool game_title(const std::string &id) {
   return false;
 }
 
+static std::string cheats_target(const std::string &id) {
+  return "pssettings:play?mode=settings&function=nexhen_toolbox&section=cheats&"
+         "titleid=" +
+         id;
+}
+
+static std::string delete_update_target(const std::string &id) {
+  return "appinst:pat-uninstall?titleid=" + id;
+}
+
 static void add_cheats_option(MonoObject *factory, MonoString *title) {
-  const std::string target =
-      "pssettings:play?mode=settings&function=nexhen_toolbox&section=cheats&"
-      "titleid=" +
-      Mono_to_String(title);
-  MonoRoot label(
-      (MonoObject *)mono_string_new(Root_Domain, "★ Cheats & Patches"));
-  MonoRoot uri((MonoObject *)mono_string_new(Root_Domain, target.c_str()));
-
-  if (!label.get() || !uri.get())
-    return;
-
-  option_add(factory, (MonoString *)label.get(), 0, 0, title,
-             (MonoString *)uri.get());
-  option_cheats_owner = factory;
+  if (new_option(factory, title, kCheatsOption,
+                 cheats_target(Mono_to_String(title))))
+    option_cheats_owner = factory;
 }
 
 static void add_delete_update_option(MonoObject *factory, MonoString *title,
@@ -286,15 +356,7 @@ static void add_delete_update_option(MonoObject *factory, MonoString *title,
     if (!isalnum((unsigned char)c))
       return;
 
-  MonoRoot label((MonoObject *)mono_string_new(Root_Domain, "★ Delete Update"));
-  MonoRoot uri((MonoObject *)mono_string_new(
-      Root_Domain, ("appinst:pat-uninstall?titleid=" + id).c_str()));
-
-  if (!label.get() || !uri.get())
-    return;
-
-  option_add(factory, (MonoString *)label.get(), 0, 0, title,
-             (MonoString *)uri.get());
+  new_option(factory, title, kDeleteUpdateOption, delete_update_target(id));
 }
 
 static void add_rename_option(MonoObject *factory, MonoString *title,
@@ -303,14 +365,8 @@ static void add_rename_option(MonoObject *factory, MonoString *title,
       "pssettings:play?mode=settings&function=nexhen_toolbox&section=rename&"
       "titleid=" +
       id;
-  MonoRoot label((MonoObject *)mono_string_new(Root_Domain, "★ Rename"));
-  MonoRoot uri((MonoObject *)mono_string_new(Root_Domain, target.c_str()));
 
-  if (!label.get() || !uri.get())
-    return;
-
-  option_add(factory, (MonoString *)label.get(), 0, 0, title,
-             (MonoString *)uri.get());
+  new_option(factory, title, "★ Rename", target);
 }
 
 constexpr int kInfoVersion = 2;
@@ -597,7 +653,7 @@ void info_value_detour(MonoObject *scene, int type, MonoString *value) {
 
 uint64_t option_quit_detour(MonoObject *factory, MonoString *title) {
   MonoHookScope active;
-  const bool add = !stopping() && factory && title && option_add &&
+  const bool add = !stopping() && factory && title &&
                    factory != option_cheats_owner &&
                    game_title(Mono_to_String(title));
   uint64_t result = original<uint64_t (*)(MonoObject *, MonoString *)>(
@@ -658,8 +714,7 @@ MonoString *title_name_detour(MonoObject *item) {
 
 uint64_t option_build_detour(MonoObject *factory) {
   MonoHookScope active;
-  const bool ours =
-      !stopping() && factory && option_add && factory != option_cheats_owner;
+  const bool ours = !stopping() && factory && factory != option_cheats_owner;
   const std::string id =
       ours ? get_property_value(factory, "TitleId") : std::string();
   MonoRoot title(game_title(id)
@@ -691,6 +746,84 @@ uint64_t option_build_detour(MonoObject *factory) {
   option_cheats_owner = nullptr;
 
   return result;
+}
+
+static bool add_menu_title(MonoObject *titles, int at, const std::string &id,
+                           const char *text) {
+  int type = app_enum("Sce.Vsh.ShellUI", "MenuTitles/TitleType", "ThisGame");
+  MonoRoot entry(new_instance(
+      mono_class_from_name(AppSystem_img, "Sce.Vsh.ShellUI", "MenuTitles")));
+  MonoRoot label((MonoObject *)mono_string_new(Root_Domain, text));
+  MonoRoot title((MonoObject *)mono_string_new(Root_Domain, id.c_str()));
+
+  if (type < 0 || !entry.get() || !label.get() || !title.get() ||
+      !set_property_value(entry.get(), "Titles", label.get()) ||
+      !set_property_value(entry.get(), "Types", &type) ||
+      !set_property_value(entry.get(), "TitleID", title.get()))
+    return false;
+
+  void *args[] = {&at, entry.get()};
+  int ok = 0;
+
+  invoke_managed(find_method(mono_object_get_class(titles), "Insert", 2),
+                 titles, args, &ok);
+
+  return ok;
+}
+
+MonoObject *option_titles_detour(MonoObject *pane, MonoObject *titles) {
+  MonoHookScope active;
+  MonoRoot first(titles && !stopping() && list_count(titles) > 0
+                     ? list_item(titles, 0)
+                     : nullptr);
+  const std::string id =
+      first.get() ? get_property_value(first.get(), "TitleID") : std::string();
+  int cheats = -1, update = -1;
+
+  if (rename_target(id) && game_title(id)) {
+    const int quit =
+        app_enum("Sce.Vsh.ShellUI", "MenuTitles/TitleType", "Exit");
+    const int at = Get_Property<int>(mono_object_get_class(first.get()),
+                                     first.get(), "Types") == quit;
+
+    if (add_menu_title(titles, at, id, kCheatsOption))
+      cheats = at;
+
+    if (add_menu_title(titles, list_count(titles), id, kDeleteUpdateOption))
+      update = list_count(titles) - 1;
+  }
+
+  MonoRoot items(original<MonoObject *(*)(MonoObject *, MonoObject *)>(
+      option_titles_hook)(pane, titles));
+
+  if (items.get() && cheats >= 0)
+    link_option(list_item(items.get(), cheats), cheats_target(id));
+
+  if (items.get() && update >= 0)
+    link_option(list_item(items.get(), update), delete_update_target(id));
+
+  return items.get();
+}
+
+void option_press_detour(MonoObject *item, MonoObject *sender,
+                         MonoObject *args) {
+  MonoHookScope active;
+  std::string target;
+
+  if (!stopping())
+    for (const OptionLink &link : option_links)
+      if (handle_target(link.item) == item)
+        target = link.target;
+
+  MonoRoot uri(target.empty() ? nullptr
+                              : (MonoObject *)mono_string_new(Root_Domain,
+                                                              target.c_str()));
+
+  if (uri.get() && !boot_and_add((MonoString *)uri.get(), nullptr, nullptr))
+    hen_log(FAIL, "[Options] Could not open %s", target.c_str());
+
+  original<void (*)(MonoObject *, MonoObject *, MonoObject *)>(
+      option_press_hook)(item, sender, args);
 }
 
 static bool foreign_option_label(const std::string &label) {

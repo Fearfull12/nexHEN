@@ -54,6 +54,7 @@ Every release of nexHEN, newest first. Each version is split into changes for bo
 - **Console Info Overlay** shows the serial number, model, operation mode, system name and nexHEN version on firmware below 6.00, and its IP and MAC address lines now match newer firmware. On 3.15 and below it also finds the panel, which it used to create over and over, and on firmware without a Release Check Mode line it adds one. Not tried on a console yet.
 - L1, R1, Square and Triangle work in the toolbox on 4.74 and below. Not tried on a console yet.
 - The quick menu has the nexHEN entry on 4.00 to 4.74 too. Below 4.00, where holding the PS button opens an older menu, nexHEN adds a line at the bottom of it that opens the toolbox. Not tried on a console yet.
+- A game's **Options** menu has **★ Cheats & Patches**, **★ Delete Update** and **★ Rename** on 2.00 to 4.74, and the first two on 1.xx. Before this, opening that menu on 4.xx could crash the home screen. Not tried on a console yet.
 - The **Information** page of a game shows its play time and real size on 4.74 and below. Not tried on a console yet.
 - nexHEN no longer needs the system functions that 1.05 to 3.00 don't have, which kept it from starting there. Not tried on a console yet.
 
@@ -67,7 +68,6 @@ Every release of nexHEN, newest first. Each version is split into changes for bo
 
 #### Toolbox fixes
 
-- nexHEN no longer adds its entries to a game's **Options** menu below 5.00. That menu works differently there, and on 4.xx the entries could crash the home screen. Not tried on a console yet.
 - **Hide PSN Tiles on Home Screen** hides the right quick menu entries on 5.00 to 5.07. It used the entry numbers of 5.50 and later, so it hid others, such as **Notifications**, and left **Party** and **Share Play** visible. ([#210](https://github.com/ItsJokerZz/nexHEN/pull/210))
 
 </details>

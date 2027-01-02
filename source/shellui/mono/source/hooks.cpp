@@ -380,16 +380,34 @@ static bool queue_toolbox_hooks(MonoImage *corlib) {
                                    Root_Domain, option_method)
                              : nullptr;
 
-  bool option_quit =
-      option_add && add_feature(AppSystem_img, "Sce.Vsh.ShellUI.Library",
-                                "OptionMenuFactory", "AddQuitApplication", 1,
-                                (void *)&option_quit_detour, &option_quit_hook);
-  bool option_build =
-      option_add &&
-      add_feature(AppSystem_img, "Sce.Vsh.ShellUI.Library", "OptionMenuFactory",
-                  "Build", 0, (void *)&option_build_detour, &option_build_hook);
+  if (!option_add &&
+      (!option_class || find_method(option_class, "CreateMenuItem", 3))) {
+    constexpr const char *ui2 = "Sce.PlayStation.HighLevel.UI2";
+    auto *image = get_dll_image("Sce.PlayStation.HighLevel.UI2.dll");
 
-  if (!option_quit || !option_build)
+    if (image && add_feature(image, ui2, "MenuItem", "InvokeSelectedEvent", 2,
+                             (void *)&option_press_detour, &option_press_hook))
+      option_item_class = mono_class_from_name(image, ui2, "MenuItem");
+  }
+
+  bool option_menu = false;
+
+  if (option_class && (option_add || option_item_class)) {
+    bool option_quit =
+        add_feature(AppSystem_img, "Sce.Vsh.ShellUI.Library",
+                    "OptionMenuFactory", "AddQuitApplication", 1,
+                    (void *)&option_quit_detour, &option_quit_hook);
+    bool option_build = add_feature(
+        AppSystem_img, "Sce.Vsh.ShellUI.Library", "OptionMenuFactory", "Build",
+        0, (void *)&option_build_detour, &option_build_hook);
+
+    option_menu = option_quit && option_build;
+  } else if (option_item_class)
+    option_menu = add_feature(
+        AppSystem_img, "Sce.Vsh.ShellUI.TopMenu", "OptionPane", "makeItemList",
+        1, (void *)&option_titles_detour, &option_titles_hook);
+
+  if (!option_menu)
     hen_log(WARN, "[Cheats] Options menu entry is incomplete or unavailable");
 
   if (!add_feature(AppSystem_img, "Sce.Vsh.ShellUI.Library",

@@ -58,6 +58,7 @@ void on_render_detour(MonoObject *instance) {
       update_psn_tiles(false);
       release_toolbox_shortcut();
       refresh_quick_menu(true);
+      release_option_links();
       remove_info_panel();
       remove_game_overlay();
       restore_version_string();
