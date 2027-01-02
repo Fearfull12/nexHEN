@@ -120,7 +120,6 @@ along with this program; see the file COPYING. If not, see
   var searchPoll = null;
   var searchTagged = null;
   var folders = readFolders(g.__nexhenFolders);
-  var names = NX.titleNames();
   var view = null;
   var userSort = typeof g.__nexhenFolderSort === "string" ? g.__nexhenFolderSort : "";
   var sortApplied = "";
@@ -146,28 +145,6 @@ along with this program; see the file COPYING. If not, see
             typeof saved[f].titles.length === "number")
           out.push({name: saved[f].name, titles: saved[f].titles,
                     icon: typeof saved[f].icon === "string" ? saved[f].icon : ""});
-
-    return out;
-  }
-
-  function renameRows(rows) {
-    if (!names)
-      return rows;
-
-    var out = [];
-
-    for (var i = 0; i < rows.length; i++) {
-      var row = rows[i];
-
-      if (row && NX.has(names, row.titleId) &&
-          typeof row.titleName === "string" &&
-          row.titleName !== names[row.titleId]) {
-        row = NX.copy(row);
-        row.titleName = names[row.titleId];
-      }
-
-      out.push(row);
-    }
 
     return out;
   }
@@ -642,8 +619,7 @@ along with this program; see the file COPYING. If not, see
     function current(ctx, fields) {
       var mode = active ? "folder|" + active.key
                  : arranging() ? "main|" + version + "|" + space
-                 : typedSearch ? "search|" + space
-                 : names ? "names|" + version + "|" + space : null;
+                 : typedSearch ? "search|" + space : null;
 
       if (!mode) {
         trace("mode", "list left alone: no folder open, searching " +
@@ -667,9 +643,6 @@ along with this program; see the file COPYING. If not, see
 
       if (typedSearch)
         rows = rows.then(searchRows);
-
-      if (names)
-        rows = rows.then(renameRows);
 
       view = {ctx: ctx, key: key, at: Date.now(), rows: rows};
 
@@ -2196,7 +2169,6 @@ along with this program; see the file COPYING. If not, see
   g.__nexhenFoldersSync = function (saved, next) {
     version = next;
     folders = readFolders(saved);
-    names = NX.titleNames();
     view = null;
     trace("sync", "sync to version " + next + ": " + NX.summary(folders));
 

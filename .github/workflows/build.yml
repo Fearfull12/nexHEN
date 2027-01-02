@@ -63,7 +63,12 @@ jobs:
         run: |
           set -euo pipefail
           sdk="${{ matrix.console }}-$(git -C .sdk rev-parse --short=12 HEAD)"
-          sdk+="-$(gh release view -R ps5-payload-dev/pacbrew-repo --json tagName -q .tagName)"
+          if [ "${{ matrix.console }}" = ps4 ]; then
+            pacbrew="$(gh run list -R ps-payload-dev/pacbrew-nxg -w Build -b main -s success -L 1 --json databaseId -q '.[0].databaseId')"
+          else
+            pacbrew="$(gh release view -R ps5-payload-dev/pacbrew-repo --json tagName -q .tagName)"
+          fi
+          sdk+="-$pacbrew"
           sdk+="-${{ hashFiles('.github/workflows/build.yml') }}"
           deps="$({
             for repo in $(grep -ohE 'ps-payload-dev/[A-Za-z0-9_-]+' tools/prerequisites.sh .gitmodules | sort -u); do
@@ -73,6 +78,7 @@ jobs:
             cat tools/prerequisites.sh tools/deps.mk tools/hde64.patch
           } | sha256sum | cut -c1-16)"
           echo "sdk=sdk-$sdk" >> "$GITHUB_OUTPUT"
+          echo "pacbrew=$pacbrew" >> "$GITHUB_OUTPUT"
           echo "deps=deps-$sdk-$deps" >> "$GITHUB_OUTPUT"
           echo "${{ matrix.sdk_var }}=${{ runner.tool_cache }}/ps-payload-sdk/${{ matrix.console }}" >> "$GITHUB_ENV"
 
@@ -109,22 +115,12 @@ jobs:
 
       - name: Install PS4 libraries
         if: matrix.console == 'ps4' && steps.sdk.outputs.cache-hit != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          set -euo pipefail
-          source "$PS4_PAYLOAD_SDK/toolchain/orbis.sh"
-          work="$(mktemp -d)"
-          cd "$work"
-          wget -q https://github.com/ps5-payload-dev/pacbrew-repo/releases/latest/download/ps5-payload-dev.tar.gz
-          h=opt/ps5-payload-sdk/target/user/homebrew
-          tar xf ps5-payload-dev.tar.gz -C "$PS4_PAYLOAD_SDK/target" --strip-components=3 \
-            $h/include/microdns $h/include/smb2 $h/lib/libmicrodns.a $h/lib/libsmb2.a $h/lib/pkgconfig/libsmb2.pc
-          wget -q https://ftp.gnu.org/gnu/libmicrohttpd/libmicrohttpd-1.0.1.tar.gz
-          tar xf libmicrohttpd-1.0.1.tar.gz
-          cd libmicrohttpd-1.0.1
-          printf "\n#include <unistd.h>\n#include <sys/syscall.h>\n#undef MHD_send4_\n#define MHD_send4_(s,b,l,f) ((ssize_t) syscall(SYS_write, (s), (b), (l)))\n" >> src/microhttpd/mhd_sockets.h
-          CFLAGS="-O1 -g -fno-omit-frame-pointer" ./configure --prefix="$PS4_HBROOT" --host=x86_64 \
-            --disable-shared --enable-static --disable-curl --disable-examples --disable-tools --disable-doc
-          $MAKE install DESTDIR="$PS4_PAYLOAD_SDK/target"
+          gh run download ${{ steps.keys.outputs.pacbrew }} -R ps-payload-dev/pacbrew-nxg -n ps4-payload-dev
+          tar xf ps4-payload-dev.tar.gz -C "$PS4_PAYLOAD_SDK" --strip-components=3 opt/ps-payload-sdk/ps4/target/user/homebrew
+          rm ps4-payload-dev.tar.gz
 
       - name: Install PS5 libraries
         if: matrix.console == 'ps5' && steps.sdk.outputs.cache-hit != 'true'

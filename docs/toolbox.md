@@ -143,6 +143,7 @@ The console's own debug settings, behind a one-time warning. A **nexHEN** sectio
 | Close Running App | Closes the app in the foreground |
 | Reload ShellUI | Reloads ShellUI with nexHEN in it |
 | Restart Daemon | Restarts nexHEN while keeping service payloads running |
+| Repair Database | Adds installed DLC the console no longer lists, such as after a database rebuild, and on PS4 missing games too. It changes nothing that is already listed, saves a copy of the database in `/data/nexHEN/backups/` first, and a notification says what was added |
 | Load into ShellUI | Off leaves ShellUI stock from the next load, without the toolbox; turn it back on in `config.ini` |
 | Debug Logs | Writes detailed debug lines to the logs; off keeps the logs short. On by default |
 | Nightly Builds | Updates install the latest nightly build instead of the latest release. **Update nexHEN** turns it on or off to match the channel you pick. Off by default |

@@ -22,6 +22,8 @@ along with this program; see the file COPYING. If not, see
       <button id="id_restart_shellui" title="Reload ShellUI" detail="Reloads the {NAME} ShellUI worker" icon="refresh" console="ps4"/>
       <button id="id_restart_shellui" title="Reload ShellUI" detail="Restarts ShellUI and loads {NAME} into it again" icon="refresh" console="ps5"/>
       <button id="id_restart_daemon" title="Restart Daemon" detail="Restarts {NAME} while keeping service payloads running" icon="sync"/>
+      <button id="id_repair_database" title="Repair Database" detail="Adds installed games and DLC the console no longer lists" icon="wrench" console="ps4"/>
+      <button id="id_repair_database" title="Repair Database" detail="Adds installed DLC the console no longer lists" icon="wrench" console="ps5"/>
       <toggle_switch id="id_config_debug_inject_shellui" title="Load into ShellUI" detail="Off leaves ShellUI stock from the next load, without this toolbox"/>
       <toggle_switch id="id_config_debug_debug_logs" title="Debug Logs" detail="Writes detailed debug lines to the logs"/>
       <toggle_switch id="id_config_debug_nightly" title="Nightly Builds" detail="Updates install the latest nightly build instead of the latest release"/>

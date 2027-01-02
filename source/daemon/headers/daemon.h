@@ -22,6 +22,7 @@ along with this program; see the file COPYING. If not, see
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <string>
 #include <sys/types.h>
 #include <vector>
@@ -200,6 +201,12 @@ bool unzip_file(std::string_view zip, const std::string &wanted,
                 const char *path);
 bool set_patch(const std::string &request, bool enabled);
 bool download_patches(int source);
+
+std::map<std::string, std::string> title_names();
+bool repair_database();
+bool rename_title(const std::string &id, const std::string &text);
+bool refresh_title_names();
+bool database_changes(std::string &tables);
 bool patches_wanted(const std::string &tid);
 std::vector<std::string> pro_mode_titles();
 struct process_info;

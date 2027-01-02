@@ -174,6 +174,11 @@ void settings_press_detour(MonoObject *instance, MonoObject *element,
       return;
     }
 
+    if (id == "id_repair_database") {
+      repair_database();
+      return;
+    }
+
     if (queue_toolbox_action(id)) {
       if (id == "id_clear_pkg_queue")
         refresh_soon();
@@ -517,6 +522,8 @@ int on_press_detour(MonoObject *Instance, MonoObject *element, MonoObject *e) {
     ipc_send(ACTION, {(int32_t)ACTION_RESTART_SHELLUI});
   } else if (id == "id_restart_daemon") {
     ipc_send(ACTION, {(int32_t)ACTION_RESTART_DAEMON});
+  } else if (id == "id_repair_database") {
+    repair_database();
   } else if (id == "id_remote_play") {
     show_remote_play(current_setting_page(), element);
   } else if (id == "id_config_fan_reset") {

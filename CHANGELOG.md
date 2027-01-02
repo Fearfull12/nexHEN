@@ -27,6 +27,8 @@ Every release of nexHEN, newest first. Each version is split into changes for bo
 
 #### Toolbox
 
+- **Repair Database**, in **Debug Settings > nexHEN**, adds installed DLC the console no longer lists, such as after a database rebuild. On PS4 it adds missing games too. It only adds what is missing, and saves a copy of the database in `/data/nexHEN/backups/` first.
+- **★ Rename** now changes the name in the console's own database, so the new name shows wherever the console shows the game's name and stays there without nexHEN loaded. Names you set before are moved over by themselves, and renaming a game to nothing brings its own name back.
 - **Restore Previous Build**, in **Debug Settings > nexHEN**, goes back to the build from before the last update. nexHEN now keeps that build as `previous.elf` next to `latest.elf`. Pressing it again switches back. It turns **Auto Update** off, so the newer build does not return after a boot.
 
 #### Toolbox fixes
@@ -54,7 +56,8 @@ Every release of nexHEN, newest first. Each version is split into changes for bo
 - **Console Info Overlay** shows the serial number, model, operation mode, system name and nexHEN version on firmware below 6.00, and its IP and MAC address lines now match newer firmware. On 3.15 and below it also finds the panel, which it used to create over and over, and on firmware without a Release Check Mode line it adds one. Not tried on a console yet.
 - L1, R1, Square and Triangle work in the toolbox on 4.74 and below. Not tried on a console yet.
 - The quick menu has the nexHEN entry on 4.00 to 4.74 too. Below 4.00, where holding the PS button opens an older menu, nexHEN adds a line at the bottom of it that opens the toolbox. Not tried on a console yet.
-- A game's **Options** menu has **★ Cheats & Patches**, **★ Delete Update** and **★ Rename** on 2.00 to 4.74, and the first two on 1.xx. Before this, opening that menu on 4.xx could crash the home screen. Not tried on a console yet.
+- A game's **Options** menu has **★ Cheats & Patches**, **★ Delete Update** and **★ Rename** on 2.00 to 4.74, and the first two on 1.xx. It no longer lists the health and property notices, or Sony's debug lines on 1.xx. Before this, opening that menu on 4.xx could crash the home screen. Below 4.00 the keyboard for **★ Rename** does not open yet; names can be set in `title_names.json` instead. Not tried on a console yet.
+- **Hide PSN Tiles on Home Screen** works on 1.xx, and on firmware below 5.00 it also leaves **Check for Update** out of a game's **Options** menu. Where the Store is an icon in the top row, it hides that too. Not tried on a console yet.
 - The **Information** page of a game shows its play time and real size on 4.74 and below. Not tried on a console yet.
 - nexHEN no longer needs the system functions that 1.05 to 3.00 don't have, which kept it from starting there. Not tried on a console yet.
 
@@ -68,6 +71,7 @@ Every release of nexHEN, newest first. Each version is split into changes for bo
 
 #### Toolbox fixes
 
+- Loading nexHEN again after it has been running for a while no longer closes the home screen and goes back to the build from before. nexHEN held on to an object of the home screen that the system had already moved, and then treated the closed home screen as a failed update. Not tried on a console yet.
 - **Hide PSN Tiles on Home Screen** hides the right quick menu entries on 5.00 to 5.07. It used the entry numbers of 5.50 and later, so it hid others, such as **Notifications**, and left **Party** and **Share Play** visible. ([#210](https://github.com/ItsJokerZz/nexHEN/pull/210))
 
 </details>

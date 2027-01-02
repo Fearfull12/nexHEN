@@ -1493,11 +1493,15 @@ std::string list_plugins() {
     root->InsertEndChild(item);
   }
 
+  const std::map<std::string, std::string> names = title_names();
+
   for (const installed_title &title : installed_titles()) {
     auto *item = doc.NewElement("title");
+    const auto name = names.find(title.id);
 
     item->SetAttribute("id", title.id.c_str());
-    item->SetAttribute("name", title.name.c_str());
+    item->SetAttribute("name", name == names.end() ? title.name.c_str()
+                                                   : name->second.c_str());
     root->InsertEndChild(item);
   }
 

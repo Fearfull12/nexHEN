@@ -68,7 +68,8 @@ nexHEN speaks the same language as the HENs you already use, so your tools keep 
 - Title IDs on each game tile.
 - Console Info Overlay on the home screen: model, serial number, operation mode and more.
 - A game's options menu gains **★ Cheats & Patches**, **★ Rename**, **★ Delete Update** and **Go to Game Hub**.
-- Rename any game. **PS5**: the new name shows on the home screen, in the game's hub, the Game Library, folders, the game's Information page and the error screen after a crash. **PS4**: it shows on the home screen, in the Library, the game's Information page and the toolbox.
+- Rename any game. The new name is written to the console's own database, so it shows wherever the console shows the game's name, even without nexHEN loaded.
+- **Repair Database**, in **Debug Settings > nexHEN**, adds installed DLC, and on PS4 games, that the console no longer lists.
 - Play time for every game, in the first row of its Information page. That page also shows the installed version, update included. **PS4**: its size is the size of the installed files.
 - **PS5**: home folders. Use **Add to New Folder** or **Add to Existing Folder** from a game's options, then **Edit**, **Rename** or **Delete Folder** from the folder's own options. Uninstalled games leave their folder by themselves.
 - **PS5**: a **Folder Default** sort in the library, and library search on firmware without a native one, keeping the stock sort and filter.

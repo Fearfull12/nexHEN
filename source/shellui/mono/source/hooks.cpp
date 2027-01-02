@@ -45,7 +45,7 @@ along with this program; see the file COPYING. If not, see
 
 #ifdef __ORBIS__
 
-static MonoThread *worker_thread;
+static bool worker_attached = false;
 
 bool (*boot_and_add)(MonoString *, void *, void *);
 
@@ -287,7 +287,10 @@ static bool queue_toolbox_hooks(MonoImage *corlib) {
 
   if (!add_feature(AppSystem_img, "Sce.Vsh.ShellUI.TopMenu",
                    "SystemAreaPluginBase", "setOfflinePanel", 1,
-                   (void *)&offline_panel_detour, &offline_panel_hook))
+                   (void *)&offline_panel_detour, &offline_panel_hook) &&
+      !add_feature(AppSystem_img, "Sce.Vsh.ShellUI.TopMenu",
+                   "SystemAreaPluginBase", "ChangeFGUserState", 1,
+                   (void *)&user_state_detour, &user_state_hook))
     hen_log(WARN, "[Home] SystemAreaPluginBase.setOfflinePanel unavailable; "
                   "the top bar keeps its sign-in message");
 
@@ -298,7 +301,10 @@ static bool queue_toolbox_hooks(MonoImage *corlib) {
                    &home_where_hook) &&
       !add_feature(accessor_img, "Sce.Vsh.Accessor.Db", "AppBrowseItemAccessor",
                    "BuildWhereClause", 0, (void *)&home_where_old_detour,
-                   &home_where_old_hook)) {
+                   &home_where_old_hook) &&
+      !add_feature(accessor_img, "Sce.Vsh.Accessor.Db", "AppBrowseItemAccessor",
+                   "BuildFromClause", 3, (void *)&home_from_detour,
+                   &home_from_hook)) {
     hen_log(WARN, "[Home] AppBrowseItemAccessor.BuildWhereClause unavailable; "
                   "the home row keeps its PSN tiles");
 
@@ -402,6 +408,17 @@ static bool queue_toolbox_hooks(MonoImage *corlib) {
         0, (void *)&option_build_detour, &option_build_hook);
 
     option_menu = option_quit && option_build;
+
+    if (option_item_class) {
+      for (const char *method :
+           {"AddHealthSafety", "AddIntellectualPropertyNotices"})
+        add_feature(AppSystem_img, "Sce.Vsh.ShellUI.Library",
+                    "OptionMenuFactory", method, 0, nullptr);
+
+      add_feature(AppSystem_img, "Sce.Vsh.ShellUI.Library", "OptionMenuFactory",
+                  "AddCheckPatch", 0, (void *)&option_update_detour,
+                  &option_update_hook);
+    }
   } else if (option_item_class)
     option_menu = add_feature(
         AppSystem_img, "Sce.Vsh.ShellUI.TopMenu", "OptionPane", "makeItemList",
@@ -409,12 +426,6 @@ static bool queue_toolbox_hooks(MonoImage *corlib) {
 
   if (!option_menu)
     hen_log(WARN, "[Cheats] Options menu entry is incomplete or unavailable");
-
-  if (!add_feature(AppSystem_img, "Sce.Vsh.ShellUI.Library",
-                   "AppBrowseItemMethodExteneder", "GetTitleName", 1,
-                   (void *)&title_name_detour, &title_name_hook))
-    hen_log(WARN, "[Rename] GetTitleName unavailable; home tiles keep their "
-                  "own names");
 
   bool info_rows =
       add_feature(AppSystem_img, "Sce.Vsh.ShellUI.ContentInformation",
@@ -496,7 +507,9 @@ static bool set_ui_detour(MonoImage *image, const char *namesp,
 bool install_mono_hooks() {
   Root_Domain = mono_get_root_domain();
 
-  if (!Root_Domain || !(worker_thread = mono_thread_attach(Root_Domain))) {
+  worker_attached = Root_Domain && mono_thread_attach(Root_Domain);
+
+  if (!worker_attached) {
     hen_log(FAIL, "[Mono] No runtime domain");
     return false;
   }
@@ -558,9 +571,9 @@ bool install_mono_hooks() {
 }
 
 void shutdown_mono() {
-  if (worker_thread) {
-    mono_thread_detach(worker_thread);
-    worker_thread = nullptr;
+  if (worker_attached) {
+    mono_thread_detach(mono_thread_current());
+    worker_attached = false;
   }
 }
 

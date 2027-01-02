@@ -100,8 +100,6 @@ along with this program; see the file COPYING. If not, see
   }
 
   var folders = readFolders(g.__nexhenFolders);
-  var names = NX.titleNames();
-  var renamed = {};
   var instance = g.__nexhenInstance || 0;
   var version = g.__nexhenFoldersVersion || 0;
   var versionAtom = null;
@@ -293,36 +291,6 @@ along with this program; see the file COPYING. If not, see
     return null;
   }
 
-  function renameTiles(list) {
-    if (!names || !list)
-      return list;
-
-    var out = [];
-
-    for (var i = 0; i < list.length; i++) {
-      var tile = list[i];
-      var name = tile && !isFolder(tile.id) && NX.has(names, tile.titleId)
-                     ? names[tile.titleId] : null;
-
-      if (name && tile.experienceName !== name) {
-        var cached = renamed[tile.id];
-
-        if (!cached || cached.from !== tile || cached.name !== name) {
-          var copy = NX.copy(tile);
-
-          copy.experienceName = name;
-          cached = renamed[tile.id] = {from: tile, name: name, tile: copy};
-        }
-
-        tile = cached.tile;
-      }
-
-      out.push(tile);
-    }
-
-    return out;
-  }
-
   function fold(source, space) {
     for (var i = 0; source && i < source.length; i++) {
       if (!source[i]) {
@@ -334,7 +302,7 @@ along with this program; see the file COPYING. If not, see
     var out;
 
     try {
-      out = renameTiles(foldList(source, space));
+      out = foldList(source, space);
     } catch (e) {
       delete foldedLists[space];
       log(space + " row could not be folded, showing it unchanged: " + e);
@@ -1954,8 +1922,6 @@ along with this program; see the file COPYING. If not, see
     var before = snapshotIds();
 
     folders = readFolders(syncSaved);
-    names = NX.titleNames();
-    renamed = {};
     tiles = {};
     version = syncNext;
     trace("sync", "applying version " + syncNext + ": " + NX.summary(folders));

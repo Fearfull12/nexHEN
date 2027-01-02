@@ -49,39 +49,6 @@ along with this program; see the file COPYING. If not, see
 
 namespace {
 
-struct title_name_cache {
-  std::mutex lock;
-  bool loaded = false;
-  std::map<std::string, std::string> names;
-};
-
-title_name_cache &cached_title_names() {
-  static title_name_cache cache;
-
-  return cache;
-}
-
-void forget_title_names() {
-  title_name_cache &cache = cached_title_names();
-  std::lock_guard<std::mutex> guard(cache.lock);
-
-  cache.loaded = false;
-}
-
-std::string custom_title_name(const std::string &id) {
-  title_name_cache &cache = cached_title_names();
-  std::lock_guard<std::mutex> guard(cache.lock);
-
-  if (!cache.loaded) {
-    cache.names = load_title_names();
-    cache.loaded = true;
-  }
-
-  auto found = cache.names.find(id);
-
-  return found == cache.names.end() ? std::string() : found->second;
-}
-
 constexpr size_t kTitleNameBytes = 128;
 constexpr char kRenameUri[] = NAME "?Rename";
 
@@ -91,8 +58,8 @@ bool rename_target(const std::string &id) {
          });
 }
 
-std::string stock_title_name(const std::string &id) {
-  for (const InstalledTitle &title : read_title_list(false))
+std::string title_name(const std::string &id) {
+  for (const InstalledTitle &title : read_title_list())
     if (title.id == id)
       return title.name;
 
@@ -126,76 +93,6 @@ std::string clean_title_name(const std::string &text) {
   return name;
 }
 
-bool save_title_names(const std::map<std::string, std::string> &names) {
-  std::string text = nlohmann::json(names).dump(2) + "\n";
-  std::string temp = std::string(TITLE_NAMES_FILE) + ".tmp";
-  FILE *file = fopen(temp.c_str(), "wb");
-
-  if (!file) {
-    hen_log(ERROR, "[Rename] Could not create %s: %s", temp.c_str(),
-            sce_error(errno).c_str());
-    return false;
-  }
-
-  bool written = fwrite(text.data(), 1, text.size(), file) == text.size();
-
-  written = fclose(file) == 0 && written;
-
-  if (!written || rename(temp.c_str(), TITLE_NAMES_FILE) != 0) {
-    hen_log(ERROR, "[Rename] Could not write %s: %s", TITLE_NAMES_FILE,
-            sce_error(errno).c_str());
-    remove(temp.c_str());
-    return false;
-  }
-
-  return true;
-}
-
-void set_title_name(const std::string &id, const std::string &text) {
-  std::map<std::string, std::string> names = load_title_names();
-  std::string name = clean_title_name(text);
-
-  if (name.empty() || name == stock_title_name(id)) {
-    if (!names.erase(id))
-      return;
-
-    hen_log(INFO, "[Rename] %s has its own name again", id.c_str());
-  } else if (names[id] == name) {
-    return;
-  } else {
-    names[id] = name;
-    hen_log(INFO, "[Rename] %s is now shown as %s", id.c_str(), name.c_str());
-  }
-
-  if (!save_title_names(names))
-    return;
-
-  forget_title_names();
-
-#ifdef __ORBIS__
-  refresh_home_titles();
-#endif
-#ifdef __PROSPERO__
-  refresh_home_folders();
-  push_title_names();
-#endif
-}
-}
-
-std::map<std::string, std::string> load_title_names() {
-  std::map<std::string, std::string> names;
-  nlohmann::json root =
-      nlohmann::json::parse(read_text_file(TITLE_NAMES_FILE), nullptr, false);
-
-  if (!root.is_object())
-    return names;
-
-  for (auto &[id, name] : root.items())
-    if (rename_target(id) && name.is_string() &&
-        !name.get<std::string>().empty())
-      names[id] = name.get<std::string>();
-
-  return names;
 }
 
 void rename_title(const std::string &id, std::function<void()> finished) {
@@ -208,17 +105,14 @@ void rename_title(const std::string &id, std::function<void()> finished) {
     return;
   }
 
-  std::map<std::string, std::string> names = load_title_names();
-  auto custom = names.find(id);
-  std::string initial =
-      custom != names.end() ? custom->second : stock_title_name(id);
+  const std::string initial = title_name(id);
 
   hen_log(INFO, "[Rename] Asking for a new name for %s (now %s)", id.c_str(),
           initial.c_str());
   request_keyboard("Rename", initial, kTitleNameBytes, 0, true,
                    [id, finished](bool accepted, const std::string &text) {
                      if (accepted)
-                       set_title_name(id, text);
+                       change_title_name(id, clean_title_name(text));
 
                      if (finished)
                        finished();
@@ -245,11 +139,10 @@ std::string rename_option_uri(const std::string &id) {
 #ifdef __ORBIS__
 
 unsigned option_quit_hook, option_build_hook, option_add_hook;
-unsigned title_name_hook;
 static MonoObject *option_cheats_owner;
 void (*option_add)(MonoObject *, MonoString *, uint64_t, uint64_t, MonoString *,
                    MonoString *);
-unsigned option_press_hook, option_titles_hook;
+unsigned option_press_hook, option_titles_hook, option_update_hook;
 MonoClass *option_item_class;
 
 constexpr char kCheatsOption[] = "★ Cheats & Patches";
@@ -696,22 +589,6 @@ static void drop_options(MonoObject *list) {
   }
 }
 
-MonoString *title_name_detour(MonoObject *item) {
-  MonoHookScope active;
-  MonoString *name =
-      original<MonoString *(*)(MonoObject *)>(title_name_hook)(item);
-  MonoObject *id =
-      item ? get_property_object(mono_object_get_class(item), item, "TitleId")
-           : nullptr;
-
-  if (!id)
-    return name;
-
-  const std::string custom = custom_title_name(Mono_to_String((MonoString *)id));
-
-  return custom.empty() ? name : mono_string_new(Root_Domain, custom.c_str());
-}
-
 uint64_t option_build_detour(MonoObject *factory) {
   MonoHookScope active;
   const bool ours = !stopping() && factory && factory != option_cheats_owner;
@@ -748,6 +625,39 @@ uint64_t option_build_detour(MonoObject *factory) {
   return result;
 }
 
+void option_update_detour(MonoObject *factory) {
+  MonoHookScope active;
+
+  if (!stopping() && (shellui_options() & SHELLUI_OPTION_HIDE_PSN))
+    return;
+
+  original<void (*)(MonoObject *)>(option_update_hook)(factory);
+}
+
+static void drop_menu_titles(MonoObject *titles) {
+  static const int hidden[] = {
+      app_enum("Sce.Vsh.ShellUI", "MenuTitles/TitleType", "Health"),
+      app_enum("Sce.Vsh.ShellUI", "MenuTitles/TitleType", "DebugMenu"),
+      app_enum("Sce.Vsh.ShellUI", "MenuTitles/TitleType", "DebugMenu_Check"),
+      app_enum("Sce.Vsh.ShellUI", "MenuTitles/TitleType",
+               "DebugMenu_PatchDelete")};
+  auto *remove = find_method(mono_object_get_class(titles), "RemoveAt", 1);
+
+  for (int i = list_count(titles) - 1; i >= 0; --i) {
+    MonoRoot entry(list_item(titles, i));
+    const int type = entry.get()
+                         ? Get_Property<int>(mono_object_get_class(entry.get()),
+                                             entry.get(), "Types")
+                         : -1;
+    void *args[] = {&i};
+    int ok = 0;
+
+    if (type >= 0 && std::find(std::begin(hidden), std::end(hidden), type) !=
+                         std::end(hidden))
+      invoke_managed(remove, titles, args, &ok);
+  }
+}
+
 static bool add_menu_title(MonoObject *titles, int at, const std::string &id,
                            const char *text) {
   int type = app_enum("Sce.Vsh.ShellUI", "MenuTitles/TitleType", "ThisGame");
@@ -773,6 +683,10 @@ static bool add_menu_title(MonoObject *titles, int at, const std::string &id,
 
 MonoObject *option_titles_detour(MonoObject *pane, MonoObject *titles) {
   MonoHookScope active;
+
+  if (titles && !stopping())
+    drop_menu_titles(titles);
+
   MonoRoot first(titles && !stopping() && list_count(titles) > 0
                      ? list_item(titles, 0)
                      : nullptr);
@@ -932,9 +846,18 @@ static void add_option_entry(MonoObject *inst, MonoObject *array,
                   nullptr, subMenu, enable);
 }
 
+static std::string saved_title_name(const std::string &id) {
+  const nlohmann::json names =
+      nlohmann::json::parse(read_text_file(TITLE_NAMES_FILE), nullptr, false);
+  const auto name = names.find(id);
+
+  return name != names.end() && name->is_string() ? name->get<std::string>()
+                                                  : std::string();
+}
+
 static void rename_crashed_title(MonoObject *status) {
   MonoString *id = (MonoString *)get_field_value(status, "titleId");
-  std::string name = id ? custom_title_name(Mono_to_String(id)) : std::string();
+  std::string name = id ? saved_title_name(Mono_to_String(id)) : std::string();
 
   if (name.empty())
     return;

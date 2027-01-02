@@ -56,11 +56,13 @@ inline constexpr const char *kOverlayRowPrefix = "id_overlay_row_";
 
 std::string icon_path(const char *name);
 std::string title_icon_path(const std::string &title);
-std::map<std::string, std::string> load_title_names();
 void rename_title(const std::string &id,
                   std::function<void()> finished = nullptr);
 bool handle_rename_uri(const std::string &uri);
 std::string rename_option_uri(const std::string &id);
+void change_title_name(const std::string &id, const std::string &name);
+void repair_database();
+void post_database_changes();
 std::string logo_path();
 std::string stock_debug_xml(const std::string &stock);
 
@@ -129,7 +131,6 @@ int toolbox_command(const std::string &id);
 bool queue_toolbox_action(const std::string &id);
 
 void update_title_ids();
-void refresh_home_titles();
 std::string installed_title_version(const std::string &id);
 void place_title_ids();
 void remove_title_ids();

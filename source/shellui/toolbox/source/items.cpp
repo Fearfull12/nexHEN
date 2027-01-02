@@ -100,9 +100,9 @@ bool is_toolbox_placeholder(const std::string &id) {
     if (id == item.id)
       return !setting_bit(id) && !is_overlay_choice(id) &&
              id != "id_config_fan_reset" && id != "id_remote_play" &&
-             toolbox_command(id) < 0 && strcmp(item.type, "setting_list") &&
-             strcmp(item.type, "link") && strcmp(item.type, "message") &&
-             strcmp(item.type, "list_item");
+             id != "id_repair_database" && toolbox_command(id) < 0 &&
+             strcmp(item.type, "setting_list") && strcmp(item.type, "link") &&
+             strcmp(item.type, "message") && strcmp(item.type, "list_item");
 
   return false;
 }

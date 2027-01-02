@@ -140,19 +140,12 @@ along with this program; see the file COPYING. If not, see
   }
 
   function shown(id, props) {
-    var names = g.__nexhenNames || {};
     var versions = g.__nexhenVersions || {};
     var changes = {};
     var changed = false;
 
     if (!id || !props)
       return null;
-
-    if (typeof names[id] === "string" && names[id] &&
-        names[id] !== props.titleName) {
-      changes.titleName = names[id];
-      changed = true;
-    }
 
     var version = versions[id];
 

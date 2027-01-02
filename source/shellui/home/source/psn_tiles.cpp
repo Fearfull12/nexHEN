@@ -31,8 +31,8 @@ along with this program; see the file COPYING. If not, see
 #ifdef __ORBIS__
 
 static constexpr const char *psn_icons[] = {
-    "SystemAreaIconFriend", "SystemAreaIconEvents", "SystemAreaIconMail",
-    "SystemAreaIconParty", "SystemAreaIconCommunity"};
+    "SystemAreaIconFriend", "SystemAreaIconEvents",    "SystemAreaIconMail",
+    "SystemAreaIconParty",  "SystemAreaIconCommunity", "SystemAreaIconStore"};
 
 static constexpr const char *psn_titles[] = {"NPXS20979", "NPXS20108",
                                              "NPXS20105", "NPXS20120"};
@@ -222,7 +222,17 @@ static void reload_home_rows() {
       call_method(list, "ReloadItemSource", 0, nullptr);
 }
 
-unsigned home_where_hook, home_where_old_hook;
+unsigned home_where_hook, home_where_old_hook, home_from_hook;
+
+static std::string psn_title_filter() {
+  std::string text = "(titleId not in (";
+
+  for (const char *title : psn_titles)
+    text += std::string(title == psn_titles[0] ? "'" : ", '") + title + "'";
+
+  return text + ")) and not (titleId like 'NPXS%' and (titleName like "
+                "'%PS Plus%' or titleName like '%PlayStation%Plus%')) ";
+}
 
 static MonoString *hide_psn_titles(MonoString *clause) {
   if (!clause || !(shellui_options() & SHELLUI_OPTION_HIDE_PSN))
@@ -235,13 +245,8 @@ static MonoString *hide_psn_titles(MonoString *clause) {
       text.find("(presentBoxStatus = 0 )") == std::string::npos)
     return clause;
 
-  text += " and (titleId not in (";
+  text += " and " + psn_title_filter();
 
-  for (const char *title : psn_titles)
-    text += std::string(title == psn_titles[0] ? "'" : ", '") + title + "'";
-
-  text += ")) and not (titleId like 'NPXS%' and (titleName like '%PS Plus%' "
-          "or titleName like '%PlayStation%Plus%')) ";
   return mono_string_new(Root_Domain, text.c_str());
 }
 
@@ -258,6 +263,23 @@ MonoString *home_where_old_detour(MonoObject *accessor) {
 
   return hide_psn_titles(
       original<MonoString *(*)(MonoObject *)>(home_where_old_hook)(accessor));
+}
+
+MonoString *home_from_detour(MonoObject *accessor, MonoString *table, int type,
+                             MonoObject *account) {
+  MonoHookScope active;
+  MonoString *clause =
+      original<MonoString *(*)(MonoObject *, MonoString *, int, MonoObject *)>(
+          home_from_hook)(accessor, table, type, account);
+
+  if (type || !table || !clause ||
+      !(shellui_options() & SHELLUI_OPTION_HIDE_PSN))
+    return clause;
+
+  return mono_string_new(Root_Domain,
+                         ("from (select * from " + Mono_to_String(table) +
+                          " where " + psn_title_filter() + ") ")
+                             .c_str());
 }
 
 unsigned home_reorder_hook;
@@ -281,6 +303,23 @@ void offline_panel_detour(MonoObject *plugin, MonoString *message) {
 
   original<void (*)(MonoObject *, MonoString *)>(offline_panel_hook)(plugin,
                                                                      message);
+}
+
+unsigned user_state_hook;
+
+void user_state_detour(MonoObject *plugin, int state) {
+  MonoHookScope active;
+
+  original<void (*)(MonoObject *, int)>(user_state_hook)(plugin, state);
+
+  constexpr const char *space = "Sce.Vsh.ShellUI.TopMenu";
+  bool visible = !(shellui_options() & SHELLUI_OPTION_HIDE_PSN) ||
+                 (state != app_enum(space, "UserState", "NoSignin") &&
+                  state != app_enum(space, "UserState", "Offline"));
+
+  for (const char *part : {"m_offlineLabel", "m_offlineBg", "m_offlineIcon"})
+    if (MonoObject *widget = get_field_value(plugin, part))
+      set_property_value(widget, "Visible", &visible);
 }
 
 unsigned settings_row_hook;

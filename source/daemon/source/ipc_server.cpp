@@ -662,6 +662,23 @@ Reply action(Request &request) {
     return download_patches(value) ? ok("started")
                                    : fail("The patch download could not start");
 
+  case ACTION_REPAIR_DATABASE:
+    return repair_database() ? ok("started")
+                             : fail("The database repair could not start");
+
+  case ACTION_RENAME_TITLE:
+    if (!request.has(1))
+      return ok(refresh_title_names() ? "started" : "nothing to do");
+
+    if (!text_arg(request, 1, name) || !text_arg(request, 2, path))
+      return fail("Expected a title id and its new name");
+
+    return rename_title(name, path) ? ok("started")
+                                    : fail("That title cannot be renamed");
+
+  case ACTION_DATABASE_CHANGES:
+    return ok(database_changes(name) ? name : "busy");
+
   case ACTION_PKG_QUEUE_REMOVE:
     if (!request.has(1))
       return ok(std::to_string(pkg_queue_clear()));

@@ -291,6 +291,9 @@ void show_fps() {
 | `11`, `12` | text: a title ID, a space and the patch's key | Turn a game patch on or off |
 | `13` | number: the patch source | Download game patches |
 | `14` | none | Unload nexHEN |
+| `15` | none | Add installed games and DLC missing from the console's database |
+| `16` | text: a title ID, text: the new name | Rename a game. An empty name brings its own name back. Without arguments, put back the saved names the console changed |
+| `17` | none | Returns `busy` while `15` or `16` is still running, then one line for each changed table: the database, a space and the table |
 
 | List | What comes back |
 | --- | --- |

@@ -90,6 +90,7 @@ static inline void hen_tmp_prepare() {
 #define SERVICES_DIR ASSETS_DIR "services/"
 #define ICONS_DIR ASSETS_DIR "icons/"
 
+#define BACKUPS_DIRECTORY HEN_DIRECTORY "backups/"
 #define CHEATS_DIRECTORY HEN_DIRECTORY "cheats/"
 #define PATCHES_DIRECTORY HEN_DIRECTORY "patches/"
 #define PAYLOAD_DIR HEN_DIRECTORY "payloads/"

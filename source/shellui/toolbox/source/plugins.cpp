@@ -593,10 +593,8 @@ void append_plugin_folder(XMLDocument &doc, XMLElement *list,
               "No plugins found in " + folder);
 }
 
-std::vector<InstalledTitle> read_title_list(bool renamed) {
+std::vector<InstalledTitle> read_title_list() {
   std::vector<InstalledTitle> titles;
-  const std::map<std::string, std::string> names =
-      renamed ? load_title_names() : std::map<std::string, std::string>();
   XMLDocument catalogue;
 
 #ifdef __ORBIS__
@@ -615,14 +613,8 @@ std::vector<InstalledTitle> read_title_list(bool renamed) {
     const char *id = entry->Attribute("id");
     const char *name = entry->Attribute("name");
 
-    if (!id || !valid_title_id(id))
-      continue;
-
-    auto custom = names.find(id);
-
-    titles.push_back({id, custom != names.end() ? custom->second
-                          : name                ? name
-                                                : ""});
+    if (id && valid_title_id(id))
+      titles.push_back({id, name ? name : ""});
   }
 
   return titles;

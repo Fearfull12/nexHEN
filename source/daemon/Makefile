@@ -58,6 +58,15 @@ CA_OBJ       := $(OBJ)/ca-roots.pem.o
 INCFLAGS     := $(addprefix -I,$(shell find $(SHAREDDAEMON) -type d -name headers)) -I$(SHAREDINC) $(addprefix -I,$(DEPS_INC))
 INCFLAGS     += -I../../assets/deps/minhook/src/hde
 
+HOMEBREW     := $($(PLATFORM)_PAYLOAD_SDK)/target/user/homebrew
+SQLITE       := $(wildcard $(HOMEBREW)/lib/libsqlite3.a)
+
+ifeq ($(SQLITE),)
+    $(error libsqlite3 is missing from the $(PLATFORM) payload SDK)
+endif
+
+INCFLAGS     += -isystem $(HOMEBREW)/include
+
 PCH          := $(OBJ)/system_includes.h.pch
 PCHFLAGS     := -include-pch $(PCH)
 
@@ -75,7 +84,7 @@ INCFLAGS     += -I$(KSTUFF_DIR)/headers
 BASEFLAGS    := -fPIC -Oz $(if $(DEBUG),-g) -Wall -Werror -mstackrealign -ffunction-sections -fdata-sections $(INCFLAGS) -MMD -MP
 CFLAGS       := $(BASEFLAGS) -std=gnu11
 CXXFLAGS     := $(BASEFLAGS) -std=c++2b -fno-exceptions -fno-rtti
-LIBS         := -Wl,--start-group $(COMMONLIB) $(KSTUFFLIB) $(PTRACELIB) -Wl,--end-group -lkernel_sys -lpthread -lSceSystemService -lSceUserService -lSceSysmodule
+LIBS         := -Wl,--start-group $(COMMONLIB) $(KSTUFFLIB) $(PTRACELIB) -Wl,--end-group $(SQLITE) -lkernel_sys -lpthread -lSceSystemService -lSceUserService -lSceSysmodule
 LINK_DEPS    := $(COMMONLIB) $(PTRACELIB) $(KSTUFFLIB)
 
 else
@@ -85,7 +94,7 @@ BLOB_FLAGS   :=
 
 BASEFLAGS    := -Oz $(if $(DEBUG),-g) -Wall -Werror -ffunction-sections -fdata-sections -fno-exceptions -fno-rtti $(INCFLAGS) -MMD -MP
 CXXFLAGS     := $(BASEFLAGS) -std=c++2b
-LIBS         := -Wl,--gc-sections $(COMMONLIB) $(PTRACELIB) -lkernel_sys -lSceNotification -lSceSystemService -lSceSysCore -lSceUserService -lSceSysmodule -lSceNetCtl -lSceNet $(KERNEL_RW_WRAP)
+LIBS         := -Wl,--gc-sections $(COMMONLIB) $(PTRACELIB) $(SQLITE) -lkernel_sys -lSceNotification -lSceSystemService -lSceSysCore -lSceUserService -lSceSysmodule -lSceNetCtl -lSceNet $(KERNEL_RW_WRAP)
 LINK_DEPS    := $(COMMONLIB) $(PTRACELIB)
 
 endif

@@ -321,20 +321,6 @@ static void for_each_home_item(void (*visit)(MonoObject *)) {
   }
 }
 
-static void refresh_title(MonoObject *item) {
-  MonoObject *visual = item ? get_property_object(mono_object_get_class(item),
-                                                  item, "ListVisualizer")
-                            : 0;
-  MonoObject *decorator = get_field_value(visual, "m_decorator");
-
-  if (decorator)
-    invoke_managed(
-        find_method(mono_object_get_class(decorator), "UpdateTitle", 0),
-        decorator);
-}
-
-void refresh_home_titles() { for_each_home_item(refresh_title); }
-
 std::string installed_title_version(const std::string &id) {
   std::lock_guard<std::mutex> guard(versions_lock);
 

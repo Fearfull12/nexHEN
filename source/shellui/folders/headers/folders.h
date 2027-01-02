@@ -83,7 +83,6 @@ std::string home_folders_update(unsigned instance, unsigned seen,
                                 unsigned *version);
 void home_folders_synced(unsigned version);
 void refresh_home_folders();
-void push_title_names();
 bool close_settings_page();
 bool settings_page_open();
 std::string folder_sort_xml();

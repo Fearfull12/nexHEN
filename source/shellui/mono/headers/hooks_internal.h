@@ -31,15 +31,15 @@ extern unsigned pad_event_hook;
 extern unsigned home_pending;
 extern unsigned settings_press_hook, settings_create_hook;
 extern unsigned option_quit_hook, option_build_hook, option_add_hook;
-extern unsigned option_press_hook, option_titles_hook;
+extern unsigned option_press_hook, option_titles_hook, option_update_hook;
 extern MonoClass *option_item_class;
-extern unsigned title_name_hook, content_items_hook, info_value_hook,
-    info_list_hook;
+extern unsigned content_items_hook, info_value_hook, info_list_hook;
 extern unsigned menu_add_hook, menu_insert_hook;
 extern unsigned power_terminate_hook;
 extern unsigned offline_panel_hook, library_focus_hook, library_area_hook,
     library_add_hook, quick_menu_items_hook, home_where_hook,
-    home_where_old_hook, settings_row_hook, home_reorder_hook;
+    home_where_old_hook, home_from_hook, settings_row_hook, home_reorder_hook,
+    user_state_hook;
 extern void (*option_add)(MonoObject *, MonoString *, uint64_t, uint64_t,
                           MonoString *, MonoString *);
 
@@ -54,8 +54,8 @@ uint64_t option_build_detour(MonoObject *factory);
 MonoObject *option_titles_detour(MonoObject *pane, MonoObject *titles);
 void option_press_detour(MonoObject *item, MonoObject *sender,
                          MonoObject *args);
+void option_update_detour(MonoObject *factory);
 void release_option_links();
-MonoString *title_name_detour(MonoObject *item);
 void content_items_detour(MonoObject *scene);
 void info_value_detour(MonoObject *scene, int type, MonoString *value);
 void info_list_detour(MonoObject *scene);
@@ -72,6 +72,9 @@ void library_focus_detour(MonoObject *panel, bool focus);
 void library_add_detour(MonoObject *panel, int type);
 MonoString *home_where_detour(MonoObject *accessor, MonoObject *binds);
 MonoString *home_where_old_detour(MonoObject *accessor);
+MonoString *home_from_detour(MonoObject *accessor, MonoString *table, int type,
+                             MonoObject *account);
+void user_state_detour(MonoObject *plugin, int state);
 void home_reorder_detour(MonoObject *list, int64_t delay);
 void library_area_detour(MonoObject *panel, void *area, void *focus,
                          void *animate);

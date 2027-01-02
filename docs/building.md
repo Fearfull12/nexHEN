@@ -53,6 +53,15 @@ sudo -E ./libcxx.sh all
 
 `make all setenv` saves `PS4_PAYLOAD_SDK` and `PS5_PAYLOAD_SDK` to your shell profile. Open a new terminal afterwards so the build can find the SDK. The libc++ step downloads and builds LLVM's C++ library once, which takes a while.
 
+Then add the libraries nexHEN and its payloads use, such as SQLite. The PS4 ones come from the latest [pacbrew-nxg build](https://github.com/ps-payload-dev/pacbrew-nxg/actions/workflows/build.yml), which you can also download with the GitHub CLI, and the PS5 ones from [pacbrew-repo](https://github.com/ps5-payload-dev/pacbrew-repo):
+
+```sh
+gh run download -R ps-payload-dev/pacbrew-nxg -n ps4-payload-dev
+sudo tar -C /opt/ps-payload-sdk/ps4 -xf ps4-payload-dev.tar.gz --strip-components=3 opt/ps-payload-sdk/ps4/target/user/homebrew
+wget https://github.com/ps5-payload-dev/pacbrew-repo/releases/latest/download/ps5-payload-dev.tar.gz
+sudo tar -C /opt/ps-payload-sdk/ps5/target -xf ps5-payload-dev.tar.gz --strip-components=3 opt/ps5-payload-sdk/target/user/homebrew
+```
+
 ## 3. Build nexHEN
 
 ```sh

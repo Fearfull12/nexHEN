@@ -41,6 +41,7 @@ nexHEN/
 ├── payloads/       your payloads
 ├── plugins/        your plugins
 ├── pkgs/           packages for the installer
+├── backups/        database copies and the original names of renamed games
 ├── cheats/         downloaded cheats, in a folder per source such as GoldHEN/
 └── patches/        downloaded game patches, in a folder per source such as illusionyy/
 ```
@@ -276,4 +277,4 @@ Game names set with **★ Rename** in a game's options menu, by title ID. Renami
 }
 ```
 
-A name can be up to 128 bytes. **PS5:** the new name shows everywhere the system shows the game's name. **PS4:** it shows on the home screen, in the Library, on the game's Information page and in the toolbox.
+A name can be up to 128 bytes. nexHEN writes it to the console's own database, so it shows wherever the console shows the game's name, and it stays there when nexHEN is not loaded. The original names are kept in `backups/title_names.json`, which is what brings them back. About a minute after it loads, nexHEN puts back any name the console changed in the meantime, such as after a game update.

@@ -91,6 +91,7 @@ void on_render_detour(MonoObject *instance) {
     sync_debug_row();
     run_clock_pass();
     poll_update_prompt();
+    post_database_changes();
     sync_progress_bars();
 
     if (debug_notice_accepted())
@@ -391,6 +392,7 @@ void on_render_detour(MonoObject *Instance) {
   run_clock_pass();
   pump_debug_notifications();
   poll_update_prompt();
+  post_database_changes();
   sync_progress_bars();
 
   if (debug_notice_accepted())

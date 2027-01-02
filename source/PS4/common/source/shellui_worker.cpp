@@ -1230,6 +1230,14 @@ int worker_stop(pid_t pid, uintptr_t address) {
         continue;
       }
 
+      if (errno == ESRCH) {
+        hen_log(WARN,
+                "[Unload] SceShellUI (pid %d) closed by itself; nothing "
+                "is left to unload",
+                (int)pid);
+        return 0;
+      }
+
       hen_log(ERROR,
               "[Unload] Could not stop SceShellUI (pid %d) on pass %d: %s",
               (int)pid, i, sce_error(errno).c_str());

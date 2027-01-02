@@ -213,6 +213,7 @@ static_assert(sizeof(DceFlipStatus) == 72);
 
 #define SCE_NOTIFICATION_LOCAL_USER_ID_SYSTEM 0xFE
 
+#define SYSTEM_SERVICE_PARAM_ID_LANGUAGE 1
 #define SYSTEM_SERVICE_PARAM_ID_SYSTEM_NAME 6
 
 #define KERNEL_PRIO_FIFO_HIGHEST 0x100
@@ -350,7 +351,9 @@ __attribute__((weak)) int sceKernelGetThreadName(uint32_t tid, char *name);
 __attribute__((weak)) int sceKernelGetHwSerialNumber(char *out);
 int sceKernelGetHwModelName(char *out);
 __attribute__((weak)) int sceKernelIsNeoMode(void);
+int sceSystemServiceParamGetInt(int id, int *value);
 int sceSystemServiceParamGetString(int id, char *value, size_t size);
+const char *sceKernelGetFsSandboxRandomWord(void);
 
 struct SceSystemServiceDisplaySafeAreaInfo {
   float ratio;

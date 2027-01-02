@@ -128,7 +128,7 @@ void append_title_plugins_link(XMLDocument &doc, XMLElement *list,
 bool process_plugin_loaded(int pid, const std::string &name);
 bool lists_processes(const std::string &key);
 
-std::vector<InstalledTitle> read_title_list(bool renamed = true);
+std::vector<InstalledTitle> read_title_list();
 
 std::string hex_id(const char *prefix, const std::string &text);
 std::string decode_hex_id(const std::string &id, const char *prefix);
