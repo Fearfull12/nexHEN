@@ -85,6 +85,13 @@ static uint64_t shellui_options() {
 
   worker_set_numbers(numbers);
 
+  uint32_t memory[2]{};
+
+  if (previous & SHELLUI_OPTION_GAME && previous & SHELLUI_OPTION_RAM)
+    read_memory_pages(memory);
+
+  worker_set_memory(memory);
+
   return previous;
 }
 

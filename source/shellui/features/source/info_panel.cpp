@@ -213,6 +213,9 @@ std::optional<std::string> device_value(size_t kind,
   const std::string shown = native_value(native, info_fields[kind].label);
 
   switch (kind) {
+  case kReleaseMode:
+    return first_of(shown, "Release");
+
   case kOperationMode:
     return first_of(
         shown, sceKernelIsNeoMode && sceKernelIsNeoMode() > 0 ? "NEO" : "Base");

@@ -57,6 +57,7 @@ static uint64_t worker_options =
 static uint32_t worker_colors[SHELLUI_COLOR_COUNT];
 static uint32_t worker_fan[3];
 static uint32_t worker_numbers[SHELLUI_NUMBER_COUNT];
+static uint32_t worker_memory[2];
 static int game_app = -1;
 
 static void *release_late_stop(void *argument) {
@@ -255,6 +256,9 @@ int worker_adopt(pid_t pid, uintptr_t context) {
   for (unsigned i = 0; i < SHELLUI_NUMBER_COUNT; ++i)
     worker_numbers[i] = c.numbers[i];
 
+  for (unsigned i = 0; i < 2; ++i)
+    worker_memory[i] = c.memory_pages[i];
+
   return 0;
 }
 
@@ -306,6 +310,14 @@ void worker_set_numbers(const uint32_t *numbers) {
   if (!log_context ||
       !guard_set(SHELLUI_SET_NUMBERS, numbers, SHELLUI_NUMBER_COUNT))
     memcpy(worker_numbers, numbers, sizeof(worker_numbers));
+}
+
+void worker_set_memory(const uint32_t pages[2]) {
+  if (!memcmp(pages, worker_memory, sizeof(worker_memory)))
+    return;
+
+  if (!log_context || !guard_set(SHELLUI_SET_MEMORY, pages, 2))
+    memcpy(worker_memory, pages, sizeof(worker_memory));
 }
 
 static uint32_t append_log(int fd, const char *text, uint32_t size) {
@@ -893,6 +905,7 @@ int worker_start(pid_t pid, uint8_t *elf, size_t elf_size) {
   context.fan_stock = worker_fan[1];
   context.fan_duty = worker_fan[2];
   memcpy((void *)context.numbers, worker_numbers, sizeof(worker_numbers));
+  memcpy((void *)context.memory_pages, worker_memory, sizeof(worker_memory));
   memcpy((void *)context.overlay_colors, worker_colors, sizeof(worker_colors));
 
   if ((kernel_dynlib_handle(pid, "libkernel_sys.sprx", &handle) &&

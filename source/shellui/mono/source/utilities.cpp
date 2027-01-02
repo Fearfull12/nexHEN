@@ -961,16 +961,18 @@ bool widget_append_child(MonoObject *widget, MonoObject *child) {
 }
 
 int read_pad_buttons_down() {
-  static MonoClass *pad_class = nullptr;
+  static MonoMethod *current = nullptr;
   static MonoClass *data_class = nullptr;
 
-  if (!pad_class)
-    pad_class = pui_class(pui_root, "UIGamePad");
+  if (!current)
+    current = property_accessor(pui_class(pui_root, "UIGamePad"), "CurrentData",
+                                false);
 
-  if (!pad_class)
-    return 0;
+  if (!current)
+    current = property_accessor(pui_class(pui_root, "UISystem"), "GamePadData",
+                                false);
 
-  MonoRoot data(Get_Property<MonoObject *>(pad_class, nullptr, "CurrentData"));
+  MonoRoot data(Call<MonoObject *>(nullptr, current, nullptr));
 
   if (!data.get())
     return 0;
@@ -979,7 +981,7 @@ int read_pad_buttons_down() {
     data_class = find_property_class(data.get(), "ButtonsDown");
 
   if (!data_class)
-    return 0;
+    return MonoResult<int>(get_field_value(data.get(), "ButtonsDown"));
 
   return Get_Property<int>(data_class, data.get(), "ButtonsDown");
 }

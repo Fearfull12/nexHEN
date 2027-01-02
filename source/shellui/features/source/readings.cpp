@@ -211,6 +211,14 @@ bool page_stats(int vm, int type, int &total, int &free) {
   if (get_page_table_stats) {
     if (get_page_table_stats(vm, type, &total, &free) == -1)
       return false;
+#ifdef __ORBIS__
+  } else if (!sceKernelGetPageTableStats) {
+    if (vm != kSharedVm || type != 1)
+      return false;
+
+    total = (int)__atomic_load_n(&api->memory_pages[0], __ATOMIC_ACQUIRE);
+    free = (int)__atomic_load_n(&api->memory_pages[1], __ATOMIC_ACQUIRE);
+#endif
   } else {
     int cpu[2] = {}, gpu[2] = {};
 

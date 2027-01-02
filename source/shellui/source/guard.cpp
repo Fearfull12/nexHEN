@@ -242,6 +242,9 @@ void *shellui_worker(void *argument) {
         } else if (packet.set.kind == SHELLUI_SET_NUMBERS) {
           for (unsigned i = 0; i < SHELLUI_NUMBER_COUNT; ++i)
             __atomic_store_n(&c->numbers[i], values[i], __ATOMIC_RELEASE);
+        } else if (packet.set.kind == SHELLUI_SET_MEMORY) {
+          for (unsigned i = 0; i < 2; ++i)
+            __atomic_store_n(&c->memory_pages[i], values[i], __ATOMIC_RELEASE);
         }
       } else if (command == SHELLUI_STOP_MAGIC ||
                  command == SHELLUI_STATUS_MAGIC) {

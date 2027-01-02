@@ -260,6 +260,7 @@ static_assert(sizeof(shellui_numbers) / sizeof(shellui_numbers[0]) ==
 #define SHELLUI_SET_COLORS 2u
 #define SHELLUI_SET_FAN 3u
 #define SHELLUI_SET_NUMBERS 4u
+#define SHELLUI_SET_MEMORY 5u
 #define SHELLUI_LOG_CHUNK 4096u
 #define SHELLUI_LOG_OFFSET 0x1000
 #define SHELLUI_LOG_SIZE 8192u
@@ -338,6 +339,7 @@ struct shellui_context {
   volatile uint32_t fan_duty;
   char serial[18];
   char model[32];
+  volatile uint32_t memory_pages[2];
 };
 
 struct shellui_logs_reply {
@@ -380,6 +382,8 @@ void worker_set_options(uint64_t options);
 void worker_set_colors(const uint32_t *colors);
 void worker_set_fan(uint32_t target, uint32_t stock, uint32_t duty);
 void worker_set_numbers(const uint32_t *numbers);
+void worker_set_memory(const uint32_t pages[2]);
+void read_memory_pages(uint32_t pages[2]);
 int worker_game_app(void);
 void worker_publish_fps(int app, uint32_t centihz, uint32_t second);
 
