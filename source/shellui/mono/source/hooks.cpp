@@ -372,7 +372,9 @@ static bool queue_toolbox_hooks(MonoImage *corlib) {
 
   auto *option_class = mono_class_from_name(
       AppSystem_img, "Sce.Vsh.ShellUI.Library", "OptionMenuFactory");
-  auto *option_method = find_method(option_class, "Add", 5);
+  auto *option_method = find_method(option_class, "CreateMenuItem", 5)
+                            ? find_method(option_class, "Add", 5)
+                            : nullptr;
 
   option_add = option_method ? (decltype(option_add))mono_aot_get_method(
                                    Root_Domain, option_method)

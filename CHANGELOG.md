@@ -67,6 +67,7 @@ Every release of nexHEN, newest first. Each version is split into changes for bo
 
 #### Toolbox fixes
 
+- nexHEN no longer adds its entries to a game's **Options** menu below 5.00. That menu works differently there, and on 4.xx the entries could crash the home screen. Not tried on a console yet.
 - **Hide PSN Tiles on Home Screen** hides the right quick menu entries on 5.00 to 5.07. It used the entry numbers of 5.50 and later, so it hid others, such as **Notifications**, and left **Party** and **Share Play** visible. ([#210](https://github.com/ItsJokerZz/nexHEN/pull/210))
 
 </details>
