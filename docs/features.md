@@ -124,6 +124,8 @@ Turn each one on or off in **Configuration > Services**; defaults are in [config
 
 To always have the newest kstuff-ng, turn on **Keep kstuff Updated** in **Debug Settings > nexHEN**. nexHEN then downloads the latest build, which can be newer than the last release, and uses it from the next restart instead of your own or the built-in one. Your own file is not changed, and turning the switch off goes back to it. If the console crashes while a downloaded build is loading, the next boot doesn't use that build.
 
+To use nexHEN without its kstuff, turn on **Disable kstuff** in the same place and restart the console. Homebrew and fake packages do not start until a kstuff is loaded.
+
 > [!IMPORTANT]
 > Each service is its own project. Report a problem with a service in that service's repository, linked above, unless you are sure nexHEN causes it; those go to the [nexHEN issues](https://github.com/ItsJokerZz/nexHEN/issues/new/choose). Never report them to John Törnblom or the ps4-payload-dev and ps5-payload-dev projects.
 

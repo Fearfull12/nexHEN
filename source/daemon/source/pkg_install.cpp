@@ -1170,8 +1170,6 @@ bool run_install(int id, const std::string &target, const std::string &label) {
     if (remote_target(target))
       set_download(id, sent, total);
 
-    // 4.73 and 4.74 never fill in copying; the low bits are 3 once the task is
-    // complete.
     const bool copied = p.copying == 100 || (p.bits & 3) == 3;
 
     if (total && sent >= total && copied &&

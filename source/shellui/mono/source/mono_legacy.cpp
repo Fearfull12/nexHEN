@@ -30,7 +30,6 @@ MONO_OPTIONAL_FUNCTIONS(X)
 #undef X
 
 namespace {
-// Offsets into libMonoVirtualMachine.sprx of firmwares 4.73 and 4.74.
 enum : uintptr_t {
   kClassGet = 0x1a830,
   kClassFromType = 0x1b4d0,
@@ -59,7 +58,6 @@ enum : uintptr_t {
   kByteClass = 0x2a7d90,
 };
 
-// FNV-1a of 64 bytes each; the last three reference the globals above.
 constexpr size_t kCheckedBytes = 64;
 constexpr struct {
   uintptr_t offset;

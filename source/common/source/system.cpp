@@ -636,6 +636,13 @@ int listen_on(uint32_t host, int port, int backlog, bool reuse_port) {
   return listener;
 }
 
+bool listener_lost(int error) {
+  constexpr int sockets_revoked = 0xa3;
+
+  return error == EBADF || error == ENOTSOCK || error == EINVAL ||
+         error == ENETDOWN || error == ENETRESET || error == sockets_revoked;
+}
+
 bool port_open(int port) {
   int fd = connect_local(port, 1);
 

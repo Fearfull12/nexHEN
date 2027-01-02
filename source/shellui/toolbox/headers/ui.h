@@ -44,6 +44,7 @@ extern bool setting_fresh[SHELLUI_SETTING_COUNT];
 
 const char *toolbox_page(const std::string &section);
 void queue_quick_menu_hooks();
+int quick_menu_type(const char *name);
 void refresh_quick_menu(bool remove = false);
 void update_quick_menu();
 

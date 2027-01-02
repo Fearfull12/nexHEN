@@ -303,21 +303,11 @@ void settings_row_detour(MonoObject *list, MonoObject *element) {
                                                                     element);
 }
 
-static int menu_type(const char *name) {
-  auto *type = mono_class_from_name(AppSystem_img, "Sce.Vsh.ShellUI.QuickMenu",
-                                    "MainMenuType");
-  auto *field = type ? mono_class_get_field_from_name(type, name) : nullptr;
-  MonoRoot value(field
-                     ? mono_field_get_value_object(Root_Domain, field, nullptr)
-                     : nullptr);
-
-  return value.get() ? MonoResult<int>(value.get()) : -1;
-}
-
 static bool psn_menu_type(MonoObject *item) {
-  static const char *const hidden[] = {"OnlineFriends", "OnlineStatus",
-                                       "Broadcast",     "Party",
-                                       "SharePlay",     "Friends"};
+  static const int hidden[] = {
+      quick_menu_type("OnlineFriends"), quick_menu_type("OnlineStatus"),
+      quick_menu_type("Broadcast"),     quick_menu_type("Party"),
+      quick_menu_type("SharePlay"),     quick_menu_type("Friends")};
   MonoClass *klass = item ? find_property_class(item, "MainMenuType") : nullptr;
 
   if (!klass)
@@ -325,11 +315,8 @@ static bool psn_menu_type(MonoObject *item) {
 
   const int type = Get_Property<int>(klass, item, "MainMenuType");
 
-  for (const char *name : hidden)
-    if (type == menu_type(name))
-      return true;
-
-  return false;
+  return type >= 0 && std::find(std::begin(hidden), std::end(hidden), type) !=
+                          std::end(hidden);
 }
 
 unsigned drop_psn_menu_items(MonoObject *list) {

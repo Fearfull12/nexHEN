@@ -1087,7 +1087,9 @@ int main() {
     return 1;
   }
 
-  if (!path_exists(SYS_TMP "kstuff_done")) {
+  if (config_enabled("debug.no_kstuff")) {
+    hen_log(INFO, "[Boot] kstuff is turned off in the settings; skipping it");
+  } else if (!path_exists(SYS_TMP "kstuff_done")) {
     bool handled = true;
 
     if (!kernel_patched() && find_proc_by_name("kstuff.elf") <= 0) {

@@ -18,10 +18,10 @@ along with this program; see the file COPYING. If not, see
 
 #include "version.h"
 
-#define VERSION_NAME "v2.00"
+#define VERSION_NAME "v3.00"
 
-#define PS4_BUILD "70"
-#define PS5_BUILD "99"
+#define PS4_BUILD "71"
+#define PS5_BUILD "100"
 
 const char version_name[] = VERSION_NAME;
 

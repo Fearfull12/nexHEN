@@ -21,6 +21,43 @@ along with this program; see the file COPYING. If not, see
 Every release of nexHEN, newest first. Each version is split into changes for both consoles, PS5 only and PS4 only, with fixes listed separately under each area.
 
 <details>
+<summary><strong>v3.00 [NIGHTLY]</strong></summary>
+
+### Both consoles
+
+#### Toolbox fixes
+
+- The toolbox answers right away after the console wakes from rest mode. Waking closes nexHEN's network connections, and nexHEN kept trying the closed one for a few seconds before it opened a new one. It now opens a new one straight away, and the toolbox's own connection is no longer closed with it. ([#207](https://github.com/ItsJokerZz/nexHEN/pull/207))
+
+<br>
+
+### PS5
+
+#### Toolbox
+
+- **Disable kstuff**, in **Debug Settings > nexHEN**, leaves nexHEN's kstuff out from the next restart, for loading your own or going without. It is off by default. ([#197](https://github.com/ItsJokerZz/nexHEN/issues/197))
+
+<br>
+
+### PS4
+
+#### Firmware support
+
+- 4.73 is supported, and the toolbox works on 4.73 and 4.74. The home screen on those firmwares lacks some of the functions nexHEN uses to change its menus, so nexHEN now looks them up by address and checks their code before using them. ([#210](https://github.com/ItsJokerZz/nexHEN/pull/210))
+
+#### Package installer fixes
+
+- A package no longer stays at 100% on 4.73 and 4.74 after the console has installed it. nexHEN waited for a copy progress those firmwares don't report. ([#210](https://github.com/ItsJokerZz/nexHEN/pull/210))
+
+#### Toolbox fixes
+
+- **Hide PSN Tiles on Home Screen** hides the right quick menu entries on 5.00 to 5.07. It used the entry numbers of 5.50 and later, so it hid others, such as **Notifications**, and left **Party** and **Share Play** visible. ([#210](https://github.com/ItsJokerZz/nexHEN/pull/210))
+
+</details>
+
+<br>
+
+<details>
 <summary><strong>v2.00</strong></summary>
 
 ### Both consoles
@@ -166,7 +203,6 @@ Every release of nexHEN, newest first. Each version is split into changes for bo
 
 #### Firmware support
 
-- 4.73 is supported, and the toolbox works on 4.73 and 4.74. The home screen on those firmwares lacks some of the functions nexHEN uses to change its menus, so nexHEN now looks them up by address and checks their code before using them.
 - 11.02 to 14.05 now get the same kernel patches as 11.00. They were missing 24 of them, including the ones that let a plugin make a game's code writable, so plugins such as CoD-x could be refused on those firmwares.
 - kstuff now has its kernel patches for 1.05 to 4.73 too. nexHEN itself still supports 4.74 and newer.
 - 5.56 and 9.04 get the right patches. On 5.56, some of the kernel patches used the wrong addresses, and on 9.04 the screenshot patch did.
@@ -188,13 +224,8 @@ Every release of nexHEN, newest first. Each version is split into changes for bo
 
 - **Overwrite Installed Packages**, in the **Package Installer**, installs a package over the copy that is already on the console instead of stopping with `SAME_APPLICATION_ALREADY_INSTALLED`. It is off by default. While it is off, installing a package that is already installed says so and names this switch, instead of showing error `0x80990088`. ([#185](https://github.com/ItsJokerZz/nexHEN/issues/185))
 
-#### Package installer fixes
-
-- A package no longer stays at 100% on 4.73 and 4.74 after the console has installed it. nexHEN waited for a copy progress those firmwares don't report.
-
 #### Toolbox fixes
 
-- **Hide PSN Tiles on Home Screen** hides the right quick menu entries on 5.00 to 5.07. It used the entry numbers of 5.50 and later, so it hid others, such as **Notifications**, and left **Party** and **Share Play** visible.
 - With **Nightly Builds** on, checking for an update no longer unpacks the whole build in memory. That could close nexHEN's background service, and every toolbox switch then turned itself back off. ([#178](https://github.com/ItsJokerZz/nexHEN/issues/178))
 
 #### Service fixes

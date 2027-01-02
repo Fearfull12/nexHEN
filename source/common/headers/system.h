@@ -134,6 +134,7 @@ bool write_all(int fd, const void *buffer, size_t size);
 int connect_local(int port, int seconds = 0);
 int listen_on(uint32_t host, int port, int backlog = 4,
               bool reuse_port = false);
+bool listener_lost(int error);
 bool port_open(int port);
 
 #ifdef __ORBIS__

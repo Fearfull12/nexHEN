@@ -315,8 +315,6 @@ void settings_create_detour(MonoObject *instance, MonoObject *element,
   }
 }
 
-// 4.73 and 4.74 have no SettingsRootHandler.OnPreCreate, only this empty base
-// method.
 void settings_base_create_detour(MonoObject *instance, MonoObject *element,
                                  MonoObject *event) {
   MonoHookScope active;
@@ -571,6 +569,8 @@ int on_press_detour(MonoObject *Instance, MonoObject *element, MonoObject *e) {
     ipc_send(SET_SETTING, {"power.skip_rest"});
   } else if (id == "id_config_debug_update_kstuff") {
     ipc_send(SET_SETTING, {"debug.update_kstuff"});
+  } else if (id == "id_config_debug_no_kstuff") {
+    ipc_send(SET_SETTING, {"debug.no_kstuff"});
   } else if (id == "id_config_debug_log_regmgr") {
     ipc_send(SET_SETTING, {"debug.log_regmgr"});
     log_regmgr_keys = config_enabled("debug.log_regmgr");
@@ -700,6 +700,8 @@ static bool row_value(const std::string &id, std::string &value) {
     enabled = config_enabled("power.skip_rest");
   else if (id == "id_config_debug_update_kstuff")
     enabled = config_enabled("debug.update_kstuff");
+  else if (id == "id_config_debug_no_kstuff")
+    enabled = config_enabled("debug.no_kstuff");
   else if (id == "id_config_debug_log_regmgr")
     enabled = config_enabled("debug.log_regmgr");
   else if (id == "id_config_debug_debug_notis")

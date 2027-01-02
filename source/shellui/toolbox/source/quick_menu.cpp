@@ -365,6 +365,17 @@ void refresh_quick_menu(bool remove) {
     release_handle(&quickmenu_panel);
 }
 
+int quick_menu_type(const char *name) {
+  auto *type =
+      mono_class_from_name(AppSystem_img, quickmenu_namespace, "MainMenuType");
+  auto *field = type ? mono_class_get_field_from_name(type, name) : nullptr;
+  MonoRoot value(field
+                     ? mono_field_get_value_object(Root_Domain, field, nullptr)
+                     : nullptr);
+
+  return value.get() ? MonoResult<int>(value.get()) : -1;
+}
+
 void queue_quick_menu_hooks() {
   quickmenu_enabled = false;
 
@@ -374,16 +385,13 @@ void queue_quick_menu_hooks() {
 
   quickmenu_data_class = klass("BasicMenuData");
   quickmenu_main_data_class = klass("MainMenuData");
+  quickmenu_customize_type = quick_menu_type("Customize");
+  quickmenu_separator_type = quick_menu_type("Separator");
 
   auto *manager = klass("MenuManager");
-  auto *type = klass("MainMenuType");
-  auto *customize =
-      type ? mono_class_get_field_from_name(type, "Customize") : nullptr;
-  MonoRoot value(
-      customize ? mono_field_get_value_object(Root_Domain, customize, nullptr)
-                : nullptr);
 
-  if (!value.get() || !find_method(quickmenu_data_class, ".ctor", 3) ||
+  if (quickmenu_customize_type < 0 ||
+      !find_method(quickmenu_data_class, ".ctor", 3) ||
       !find_method(quickmenu_main_data_class, ".ctor", 1) ||
       !find_method(manager, "CloseByDeviceId", 1) ||
       !property_accessor(manager, "DeviceId", false) ||
@@ -397,16 +405,6 @@ void queue_quick_menu_hooks() {
     hen_log(WARN, "[QuickMenu] Required menu API unavailable");
     return;
   }
-
-  quickmenu_customize_type = MonoResult<int>(value.get());
-
-  auto *separator = mono_class_get_field_from_name(type, "Separator");
-  MonoRoot separator_value(
-      separator ? mono_field_get_value_object(Root_Domain, separator, nullptr)
-                : nullptr);
-
-  quickmenu_separator_type =
-      separator_value.get() ? MonoResult<int>(separator_value.get()) : -1;
 
   unsigned begin = api->feature_count;
   bool ok = add_feature(AppSystem_img, quickmenu_namespace, "MainMenuPanel",

@@ -20,7 +20,6 @@ along with this program; see the file COPYING. If not, see
 
 #ifdef __ORBIS__
 
-// Not exported by libMonoVirtualMachine.sprx on 4.73 and 4.74.
 #define MONO_OPTIONAL_FUNCTIONS(X)                                             \
   X(aot_get_method)                                                            \
   X(array_new)                                                                 \

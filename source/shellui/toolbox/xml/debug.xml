@@ -27,6 +27,7 @@ along with this program; see the file COPYING. If not, see
       <toggle_switch id="id_config_debug_nightly" title="Nightly Builds" detail="Updates install the latest nightly build instead of the latest release"/>
       <toggle_switch id="id_config_debug_auto_update" title="Auto Update" detail="Installs a newer {NAME} the first time it loads after a boot"/>
       <toggle_switch id="id_config_debug_update_kstuff" title="Keep kstuff Updated" detail="Uses the newest kstuff build from the next restart. Off uses your own or the built-in one" console="ps5"/>
+      <toggle_switch id="id_config_debug_no_kstuff" title="Disable kstuff" detail="Leaves kstuff out from the next restart. Homebrew and fake packages need it" console="ps5"/>
       <toggle_switch id="id_config_debug_no_rest" title="Disable Rest Mode Support" detail="Unloads {NAME} when the console wakes from rest"/>
       <button id="id_dump_rnps" title="Dump System UI Bundles" detail="Decrypts every system UI bundle to {RNPS_DUMP_DIR}" icon="download" console="ps5"/>
       <toggle_switch id="id_config_debug_log_regmgr" title="Log Registry Reads" detail="Logs every registry key ShellUI reads" console="ps5"/>
