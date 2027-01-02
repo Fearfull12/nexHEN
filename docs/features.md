@@ -44,7 +44,7 @@ Everything works on both consoles unless it is marked **PS4** or **PS5**. Every 
 nexHEN speaks the same language as the HENs you already use, so your tools keep working:
 
 - **PS5**: loading nexHEN over etaHEN, PIZZA-HEN or onionHEN takes their place, with no reboot.
-- Homebrew that asks etaHEN to jailbreak it over port 9028 gets the same answer from nexHEN.
+- Homebrew that asks etaHEN to jailbreak it over port 9028 gets the same answer from nexHEN. nexHEN has its own commands on that port too; see [IPC commands](ipc.md).
 - **PS5**: apps that send packages to etaHEN's installer on port 9090 send them to nexHEN unchanged. **PS4**: the installer is on 12800, and the BIN loader on 9090 as with GoldHEN.
 - The Discord RPC server uses etaHEN's protocol, so the same PC client works, now for PS4 games too.
 - `plugins.ini` keeps the familiar `[DEFAULT]`, title ID and `?autoload` layout, and GoldHEN-style plugins get their `plugin_load` and `plugin_unload` calls.

@@ -89,6 +89,7 @@ Check [troubleshooting](docs/troubleshooting.md) first, then [open a bug report]
 | [Toolbox](docs/toolbox.md) | Every toolbox page and option |
 | [Configuration](docs/configuration.md) | Defaults, folders and every file nexHEN keeps |
 | [Troubleshooting](docs/troubleshooting.md) | Logs, the kernel log and reporting a problem |
+| [IPC commands](docs/ipc.md) | Unjailing, installing packages and more from your own code, with C++ examples |
 | [Building](docs/building.md) | Building nexHEN from source |
 | [Changelog](CHANGELOG.md) | What changed in each release |
 
