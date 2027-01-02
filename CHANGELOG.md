@@ -21,7 +21,7 @@ along with this program; see the file COPYING. If not, see
 Every release of nexHEN, newest first. Each version is split into changes for both consoles, PS5 only and PS4 only, with fixes listed separately under each area.
 
 <details>
-<summary><strong>v2.00 [NIGHTLY]</strong></summary>
+<summary><strong>v2.00</strong></summary>
 
 ### Both consoles
 
@@ -201,6 +201,7 @@ Every release of nexHEN, newest first. Each version is split into changes for bo
 - Apps that load their own module into the home screen through syscall 500, such as SSPI for background downloads, are no longer refused with a permission error. The home screen keeps its own view of the console's folders while the module loads. ([#88](https://github.com/ItsJokerZz/nexHEN/issues/88))
 - Plugins set for the home screen, such as OrbisNet, load again, both automatically and from the toolbox. They were refused with the same permission error.
 - Loading a new build over a running one works when a home screen plugin such as OrbisNet is on. OrbisNet hooks the same part of the quick menu as nexHEN, so the old build could not be removed, the update failed, and nexHEN's menus were gone until a restart.
+- Modules that OrbisNet loads into party chat, live streaming and the console's own dialogs now load. Those apps can't see the folder the file is in, so nexHEN gives them a copy from one they can.
 
 #### Overlay fixes
 
@@ -209,6 +210,11 @@ Every release of nexHEN, newest first. Each version is split into changes for bo
 #### Trophy fixes
 
 - Trophies earned without PSN now show a date and time. The PS4 only shows the time from a protected clock that it sets through PSN, and shows "-" when that clock was never set. nexHEN now shows the time from the console's normal clock in that case, also for trophies you already earned. ([#206](https://github.com/ItsJokerZz/nexHEN/issues/206))
+
+#### Stability fixes
+
+- Switching games no longer freezes the console when nexHEN loads something into an app that the console has just paused. nexHEN stayed attached to that app, so the console could never finish closing it.
+- The home screen could crash while nexHEN was loading, because some of nexHEN's setup ran in the middle of something the home screen was already doing. nexHEN now waits for that to finish first.
 
 </details>
 
