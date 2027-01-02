@@ -58,6 +58,10 @@ Every release of nexHEN, newest first. Each version is split into changes for bo
 
 - A package no longer stays at 100% on 4.73 and 4.74 after the console has installed it. nexHEN waited for a copy progress those firmwares don't report. ([#210](https://github.com/ItsJokerZz/nexHEN/pull/210))
 
+#### Log fixes
+
+- `shellui.txt` no longer misses lines. When the home screen was busy, such as while a plugin was loading into it, nexHEN gave up waiting and the lines on their way were lost. It now asks for them again.
+
 #### Toolbox fixes
 
 - **Hide PSN Tiles on Home Screen** hides the right quick menu entries on 5.00 to 5.07. It used the entry numbers of 5.50 and later, so it hid others, such as **Notifications**, and left **Party** and **Share Play** visible. ([#210](https://github.com/ItsJokerZz/nexHEN/pull/210))

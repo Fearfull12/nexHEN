@@ -182,15 +182,18 @@ void *shellui_worker(void *argument) {
         shellui_logs_read_reply reply = {0};
         uint32_t end = __atomic_load_n(&c->log_write, __ATOMIC_ACQUIRE);
         uint32_t start = __atomic_load_n(&c->log_read, __ATOMIC_ACQUIRE);
+
+        if (end - start > SHELLUI_LOG_SIZE)
+          start = end;
+        else if (packet.logs_read.position - start <= end - start)
+          start = packet.logs_read.position;
+
+        __atomic_store_n(&c->log_read, start, __ATOMIC_RELEASE);
+
         uint32_t available = end - start;
         uint32_t limit = packet.logs_read.limit < SHELLUI_LOG_CHUNK
                              ? packet.logs_read.limit
                              : SHELLUI_LOG_CHUNK;
-
-        if (available > SHELLUI_LOG_SIZE) {
-          __atomic_store_n(&c->log_read, end, __ATOMIC_RELEASE);
-          available = 0;
-        }
 
         if (available > limit)
           available = limit;
@@ -205,11 +208,11 @@ void *shellui_worker(void *argument) {
         memcpy(reply.text, ring + start % SHELLUI_LOG_SIZE, first);
         memcpy(reply.text + first, ring, available - first);
         reply.length = available;
+        reply.position = start;
 
-        if (api->sendto_fn(guard, &reply, sizeof(reply.length) + available, 0,
-                           (struct sockaddr *)&peer, peer_size) >= 0 &&
-            available)
-          __atomic_store_n(&c->log_read, start + available, __ATOMIC_RELEASE);
+        api->sendto_fn(guard, &reply,
+                       offsetof(shellui_logs_read_reply, text) + available, 0,
+                       (struct sockaddr *)&peer, peer_size);
       } else if (command == SHELLUI_FPS_MAGIC &&
                  size == (ssize_t)sizeof(shellui_fps_request)) {
         static uint32_t sequence;

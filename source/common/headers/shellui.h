@@ -348,10 +348,12 @@ struct shellui_logs_reply {
 struct shellui_logs_read_request {
   uint32_t magic;
   uint32_t limit;
+  uint32_t position;
 };
 
 struct shellui_logs_read_reply {
   uint32_t length;
+  uint32_t position;
   char text[SHELLUI_LOG_CHUNK];
 };
 

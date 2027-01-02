@@ -51,6 +51,7 @@ along with this program; see the file COPYING. If not, see
 
 static pid_t log_pid;
 static uintptr_t log_context;
+static uint32_t log_position;
 static uint64_t worker_options =
     SHELLUI_OPTION_OVERLAY | SHELLUI_OPTION_TITLE_IDS;
 static uint32_t worker_colors[SHELLUI_COLOR_COUNT];
@@ -240,6 +241,7 @@ int worker_adopt(pid_t pid, uintptr_t context) {
 
   log_pid = pid;
   log_context = context;
+  log_position = c.log_read;
   worker_options = c.ui_options;
 
   for (unsigned i = 0; i < SHELLUI_COLOR_COUNT; ++i)
@@ -369,6 +371,7 @@ static void drain_logs(void) {
     return;
 
   position += append_log(fd, text, available);
+  log_position = position;
   fsync(fd);
   close(fd);
   write_shell(log_pid, &position,
@@ -396,15 +399,16 @@ void worker_flush_logs(void) {
   int fd = -1;
 
   for (unsigned rounds = 0; rounds < 64; ++rounds) {
-    struct shellui_logs_read_request request = {SHELLUI_LOGS_READ_MAGIC,
-                                                SHELLUI_LOG_CHUNK};
+    struct shellui_logs_read_request request = {
+        SHELLUI_LOGS_READ_MAGIC, SHELLUI_LOG_CHUNK, log_position};
     struct shellui_logs_read_reply reply = {};
     ssize_t size =
         guard_exchange(&request, sizeof(request), &reply, sizeof(reply));
 
-    if (size < (ssize_t)sizeof(reply.length) || !reply.length ||
-        reply.length > SHELLUI_LOG_CHUNK ||
-        size != (ssize_t)(sizeof(reply.length) + reply.length))
+    const ssize_t header = offsetof(struct shellui_logs_read_reply, text);
+
+    if (size < header || !reply.length || reply.length > SHELLUI_LOG_CHUNK ||
+        size != header + (ssize_t)reply.length)
       break;
 
     if (fd < 0)
@@ -414,7 +418,11 @@ void worker_flush_logs(void) {
     if (fd < 0)
       break;
 
-    if (append_log(fd, reply.text, reply.length) < reply.length)
+    const uint32_t written = append_log(fd, reply.text, reply.length);
+
+    log_position = reply.position + written;
+
+    if (written < reply.length)
       break;
   }
 
@@ -1093,6 +1101,7 @@ done:
   if (!error) {
     log_pid = pid;
     log_context = memory;
+    log_position = 0;
 
     for (int i = 0; i < 50; ++i) {
       drain_logs();
