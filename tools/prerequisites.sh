@@ -412,7 +412,8 @@ build_elfldr() {
     ptrace_dir="$(cd "${PTRACE_DIR:-$DEPS/lib-ptrace}" && pwd)" || return 1
     make_log="$(mktemp)" || return 1
 
-    if (( FORCE )) && [ -z "${ELFLDR_DIR-}" ]; then
+    if [ -z "${ELFLDR_DIR-}" ] && { (( FORCE )) ||
+        [ -n "$(find "$SDK_DIR" -type f -newer "$elfldr_dir/${1%%:*}" -print -quit 2> /dev/null)" ]; }; then
         rm -rf -- "$elfldr_dir/build/$console"
     fi
 

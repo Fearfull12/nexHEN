@@ -167,6 +167,8 @@ Every release of nexHEN, newest first. Each version is split into changes for bo
 #### Firmware support
 
 - 11.02 to 14.05 now get the same kernel patches as 11.00. They were missing 24 of them, including the ones that let a plugin make a game's code writable, so plugins such as CoD-x could be refused on those firmwares.
+- kstuff now has its kernel patches for 1.05 to 4.73 too. nexHEN itself still supports 4.74 and newer.
+- 5.56 and 9.04 get the right patches. On 5.56, some of the kernel patches used the wrong addresses, and on 9.04 the screenshot patch did.
 
 #### Homebrew and fake package fixes
 
