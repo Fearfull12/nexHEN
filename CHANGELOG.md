@@ -166,6 +166,7 @@ Every release of nexHEN, newest first. Each version is split into changes for bo
 
 #### Firmware support
 
+- 4.73 is supported, and the toolbox works on 4.73 and 4.74. The home screen on those firmwares lacks some of the functions nexHEN uses to change its menus, so nexHEN now looks them up by address and checks their code before using them.
 - 11.02 to 14.05 now get the same kernel patches as 11.00. They were missing 24 of them, including the ones that let a plugin make a game's code writable, so plugins such as CoD-x could be refused on those firmwares.
 - kstuff now has its kernel patches for 1.05 to 4.73 too. nexHEN itself still supports 4.74 and newer.
 - 5.56 and 9.04 get the right patches. On 5.56, some of the kernel patches used the wrong addresses, and on 9.04 the screenshot patch did.
@@ -187,8 +188,13 @@ Every release of nexHEN, newest first. Each version is split into changes for bo
 
 - **Overwrite Installed Packages**, in the **Package Installer**, installs a package over the copy that is already on the console instead of stopping with `SAME_APPLICATION_ALREADY_INSTALLED`. It is off by default. While it is off, installing a package that is already installed says so and names this switch, instead of showing error `0x80990088`. ([#185](https://github.com/ItsJokerZz/nexHEN/issues/185))
 
+#### Package installer fixes
+
+- A package no longer stays at 100% on 4.73 and 4.74 after the console has installed it. nexHEN waited for a copy progress those firmwares don't report.
+
 #### Toolbox fixes
 
+- **Hide PSN Tiles on Home Screen** hides the right quick menu entries on 5.00 to 5.07. It used the entry numbers of 5.50 and later, so it hid others, such as **Notifications**, and left **Party** and **Share Play** visible.
 - With **Nightly Builds** on, checking for an update no longer unpacks the whole build in memory. That could close nexHEN's background service, and every toolbox switch then turned itself back off. ([#178](https://github.com/ItsJokerZz/nexHEN/issues/178))
 
 #### Service fixes

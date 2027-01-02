@@ -96,6 +96,9 @@ void *shellui_worker(void *argument) {
   if (api->thr_self_fn(&c->worker_tid) || c->worker_tid <= 0)
     return 0;
 
+  if (!mono_runtime_ready())
+    return 0;
+
   int guard = api->socket_fn(AF_INET, SOCK_DGRAM, 0);
 
   if (guard < 0)
