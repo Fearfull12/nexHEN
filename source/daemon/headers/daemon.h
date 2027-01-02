@@ -50,7 +50,7 @@ struct IpcListeners {
 
 bool ipc_listen(IpcListeners &listeners);
 void ipc_close(IpcListeners &listeners);
-void ipc_serve(const IpcListeners &listeners);
+void ipc_serve(IpcListeners &listeners);
 
 bool spawn_thread(void *(*entry)(void *), void *argument = nullptr);
 bool daemon_should_stop();

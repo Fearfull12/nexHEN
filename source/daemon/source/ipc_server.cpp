@@ -905,23 +905,43 @@ void serve_client(int client, bool network) {
 
 enum class Accepted { Client, Retry, Dead };
 
-static Accepted take_client(int listener, int &client, int &failures) {
+// PlayStation revokes INADDR_ANY sockets with errno 0xA3 (0x800200A3) during
+// rest mode or network interface changes.
+constexpr int revoked_socket_errno = 0xA3;
+constexpr int64_t listener_healthy_ms = 2000;
+constexpr int64_t listener_backoff_min_ms = 1000;
+constexpr int64_t listener_backoff_max_ms = 5000;
+
+static bool listener_lost_error(int error) {
+  return error == EBADF || error == ENOTSOCK || error == EINVAL ||
+         error == ENETDOWN || error == ENETRESET ||
+         error == revoked_socket_errno;
+}
+
+static Accepted take_client(int listener, int &client, int &failures,
+                            int &last_error, bool quiet) {
   client = accept(listener, nullptr, nullptr);
 
   if (client >= 0) {
     failures = 0;
+    last_error = 0;
 
     return Accepted::Client;
   }
 
   int error = errno;
 
+  last_error = error;
+
   if (error == EINTR || error == ECONNABORTED)
     return Accepted::Retry;
 
+  if (listener_lost_error(error))
+    return Accepted::Dead;
+
   const bool brief = error == EAGAIN || error == EWOULDBLOCK;
 
-  if (!failures && !brief)
+  if (!failures && !brief && !quiet)
     hen_log(WARN, "[IPC] Accept failed (%s), still listening",
             sce_error(error).c_str());
 
@@ -930,7 +950,8 @@ static Accepted take_client(int listener, int &client, int &failures) {
   if (++failures < (brief ? 64 : 32))
     return Accepted::Retry;
 
-  hen_log(ERROR, "[IPC] Accept keeps failing (%s)", sce_error(error).c_str());
+  if (!quiet)
+    hen_log(ERROR, "[IPC] Accept keeps failing (%s)", sce_error(error).c_str());
 
   return Accepted::Dead;
 }
@@ -964,15 +985,106 @@ void ipc_close(IpcListeners &listeners) {
   }
 }
 
-void ipc_serve(const IpcListeners &listeners) {
-  const int fds[] = {listeners.network, listeners.local};
-  int failures = 0;
+void ipc_serve(IpcListeners &listeners) {
+  int network_failures = 0;
+  int local_failures = 0;
+  bool network_lost_logged = false;
+  bool network_healthy = listeners.network >= 0;
+  int64_t network_opened_at = uptime_ms();
+  int64_t network_retry_at = 0;
+  int64_t network_backoff_ms = listener_backoff_min_ms;
+
+  auto mark_network_healthy = [&]() {
+    if (network_healthy)
+      return;
+
+    network_healthy = true;
+    network_backoff_ms = listener_backoff_min_ms;
+
+    if (network_lost_logged) {
+      hen_log(PASS, "[IPC] Network listener restored on port %u", PORT);
+      network_lost_logged = false;
+    }
+  };
+
+  auto drop_network = [&](const char *reason, bool during_rest) {
+    if (listeners.network >= 0) {
+      close(listeners.network);
+      listeners.network = -1;
+    }
+
+    network_failures = 0;
+    network_healthy = false;
+
+    if (during_rest) {
+      if (!network_lost_logged) {
+        hen_log(INFO,
+                "[IPC] Pausing network listener on port %u during rest mode",
+                PORT);
+        network_lost_logged = true;
+      }
+
+      network_backoff_ms = listener_backoff_min_ms;
+      network_retry_at = 0;
+      return;
+    }
+
+    if (!network_lost_logged) {
+      hen_log(WARN,
+              "[IPC] Network listener on port %u lost (%s); waiting to reopen",
+              PORT, reason);
+      network_lost_logged = true;
+    }
+
+    network_retry_at = uptime_ms() + network_backoff_ms;
+    network_backoff_ms =
+        std::min(network_backoff_ms * 2, listener_backoff_max_ms);
+  };
 
   while (!daemon_should_stop()) {
     daemon_idle();
 
-    pollfd items[] = {{fds[0], POLLIN, 0}, {fds[1], POLLIN, 0}};
-    int ready = poll(items, 2, 1000);
+    const bool resting = rest_active();
+
+    if (resting && listeners.network >= 0)
+      drop_network("rest mode", true);
+
+    if (!resting && listeners.network < 0 && uptime_ms() >= network_retry_at) {
+      listeners.network = listen_on(INADDR_ANY, PORT, 4, true);
+
+      if (listeners.network >= 0) {
+        network_opened_at = uptime_ms();
+        network_healthy = false;
+        network_failures = 0;
+      } else {
+        network_retry_at = uptime_ms() + network_backoff_ms;
+        network_backoff_ms =
+            std::min(network_backoff_ms * 2, listener_backoff_max_ms);
+      }
+    }
+
+    if (listeners.network >= 0 && !network_healthy &&
+        uptime_ms() - network_opened_at >= listener_healthy_ms)
+      mark_network_healthy();
+
+    pollfd items[2]{};
+    bool is_network[2]{};
+    nfds_t count = 0;
+
+    if (listeners.network >= 0) {
+      items[count] = {listeners.network, POLLIN, 0};
+      is_network[count++] = true;
+    }
+
+    if (listeners.local >= 0) {
+      items[count] = {listeners.local, POLLIN, 0};
+      is_network[count++] = false;
+    }
+
+    if (!count)
+      return;
+
+    int ready = poll(items, count, 1000);
 
     if (ready < 0) {
       if (errno == EINTR)
@@ -983,14 +1095,30 @@ void ipc_serve(const IpcListeners &listeners) {
     }
 
     if (!ready) {
-      for (int fd : fds) {
+      if (listeners.network >= 0) {
         int error = 0;
         socklen_t length = sizeof(error);
 
-        if (getsockopt(fd, SOL_SOCKET, SO_ERROR, &error, &length) < 0 ||
+        if (getsockopt(listeners.network, SOL_SOCKET, SO_ERROR, &error,
+                       &length) < 0 ||
             error) {
-          hen_log(ERROR, "[IPC] The listener died (%s)",
-                  sce_error(error).c_str());
+          int reason = error ? error : errno;
+
+          drop_network(sce_error(reason).c_str(), rest_active());
+        }
+      }
+
+      if (listeners.local >= 0) {
+        int error = 0;
+        socklen_t length = sizeof(error);
+
+        if (getsockopt(listeners.local, SOL_SOCKET, SO_ERROR, &error, &length) <
+                0 ||
+            error) {
+          int reason = error ? error : errno;
+
+          hen_log(ERROR, "[IPC] The local listener died (%s)",
+                  sce_error(reason).c_str());
           return;
         }
       }
@@ -998,24 +1126,59 @@ void ipc_serve(const IpcListeners &listeners) {
       continue;
     }
 
-    for (int i = 0; i < 2; ++i) {
+    for (nfds_t i = 0; i < count; ++i) {
       if (!items[i].revents)
         continue;
 
       if (!(items[i].revents & POLLIN)) {
+        if (is_network[i]) {
+          int error = 0;
+          socklen_t length = sizeof(error);
+          char events[32];
+
+          if (getsockopt(items[i].fd, SOL_SOCKET, SO_ERROR, &error, &length) ==
+                  0 &&
+              error) {
+            drop_network(sce_error(error).c_str(), rest_active());
+          } else {
+            snprintf(events, sizeof(events), "events 0x%x",
+                     (unsigned)(unsigned short)items[i].revents);
+            drop_network(events, rest_active());
+          }
+
+          continue;
+        }
+
         hen_log(INFO, "[IPC] The listener closed (events 0x%x)",
-                items[i].revents);
+                (unsigned)(unsigned short)items[i].revents);
         return;
       }
 
-      int client;
-      Accepted taken = take_client(fds[i], client, failures);
+      int client = -1;
+      int error = 0;
+      int &failures = is_network[i] ? network_failures : local_failures;
+      Accepted taken = take_client(items[i].fd, client, failures, error,
+                                   is_network[i] && network_lost_logged);
 
-      if (taken == Accepted::Dead)
+      if (taken == Accepted::Dead) {
+        if (is_network[i]) {
+          drop_network(sce_error(error).c_str(), rest_active());
+          continue;
+        }
+
+        if (listener_lost_error(error))
+          hen_log(ERROR, "[IPC] Local listener lost (%s)",
+                  sce_error(error).c_str());
+
         return;
+      }
 
-      if (taken == Accepted::Client)
-        serve_client(client, i == 0);
+      if (taken == Accepted::Client) {
+        if (is_network[i])
+          mark_network_healthy();
+
+        serve_client(client, is_network[i]);
+      }
     }
   }
 }
