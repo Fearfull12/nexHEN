@@ -60,6 +60,8 @@ void write_memory(char *text, int vm, int type, unsigned choice, int game_mb);
 
 bool cpu_load(CpuLoad &load);
 
+uint32_t cpu_hertz();
+
 inline bool cpu_temperature(int &celsius) {
 #ifdef __ORBIS__
   if (!api->cpu_temperature)

@@ -46,6 +46,7 @@ along with this program; see the file COPYING. If not, see
 #include "nineS.hpp"
 #include "payload.h"
 #include "ptrace.h"
+#include "sdk_defs.h"
 #include "shellui.h"
 
 static pid_t log_pid;
@@ -53,7 +54,7 @@ static uintptr_t log_context;
 static uint64_t worker_options =
     SHELLUI_OPTION_OVERLAY | SHELLUI_OPTION_TITLE_IDS;
 static uint32_t worker_colors[SHELLUI_COLOR_COUNT];
-static uint32_t worker_fan[2];
+static uint32_t worker_fan[3];
 static uint32_t worker_numbers[SHELLUI_NUMBER_COUNT];
 static int game_app = -1;
 
@@ -247,6 +248,7 @@ int worker_adopt(pid_t pid, uintptr_t context) {
   game_app = c.game_app;
   worker_fan[0] = c.fan_target;
   worker_fan[1] = c.fan_stock;
+  worker_fan[2] = c.fan_duty;
 
   for (unsigned i = 0; i < SHELLUI_NUMBER_COUNT; ++i)
     worker_numbers[i] = c.numbers[i];
@@ -285,13 +287,13 @@ void worker_set_colors(const uint32_t *colors) {
     memcpy(worker_colors, colors, sizeof(worker_colors));
 }
 
-void worker_set_fan(uint32_t target, uint32_t stock) {
-  uint32_t values[2] = {target, stock};
+void worker_set_fan(uint32_t target, uint32_t stock, uint32_t duty) {
+  uint32_t values[3] = {target, stock, duty};
 
   if (!memcmp(values, worker_fan, sizeof(values)))
     return;
 
-  if (!log_context || !guard_set(SHELLUI_SET_FAN, values, 2))
+  if (!log_context || !guard_set(SHELLUI_SET_FAN, values, 3))
     memcpy(worker_fan, values, sizeof(values));
 }
 
@@ -850,6 +852,22 @@ static intptr_t load_worker(pid_t pid, uint8_t *elf, size_t size,
   return 0;
 }
 
+static void read_hardware_names(struct shellui_context &context) {
+  if (sceKernelGetHwSerialNumber)
+    return;
+
+  const int fd = open("/dev/iccnvs2", O_RDONLY);
+
+  if (fd < 0 ||
+      pread(fd, context.serial, sizeof(context.serial) - 1, 0x30) < 0 ||
+      pread(fd, context.model, sizeof(context.model) - 1, 0x41) < 0)
+    hen_log(WARN, "[Inject] Could not read the console's serial and model: %s",
+            sce_error(errno).c_str());
+
+  if (fd >= 0)
+    close(fd);
+}
+
 int worker_start(pid_t pid, uint8_t *elf, size_t elf_size) {
   if (pid <= 0 || !elf_valid(elf, elf_size) ||
       ((Elf64_Ehdr *)elf)->e_type != ET_DYN) {
@@ -861,9 +879,11 @@ int worker_start(pid_t pid, uint8_t *elf, size_t elf_size) {
   dynlib_obj_t module;
   struct shellui_context context = {.magic = SHELLUI_CONTEXT_MAGIC};
 
+  read_hardware_names(context);
   context.ui_options = worker_options;
   context.fan_target = worker_fan[0];
   context.fan_stock = worker_fan[1];
+  context.fan_duty = worker_fan[2];
   memcpy((void *)context.numbers, worker_numbers, sizeof(worker_numbers));
   memcpy((void *)context.overlay_colors, worker_colors, sizeof(worker_colors));
 

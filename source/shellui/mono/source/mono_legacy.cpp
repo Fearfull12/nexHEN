@@ -27,6 +27,8 @@ along with this program; see the file COPYING. If not, see
 
 #ifdef __ORBIS__
 
+void operator delete(void *memory, size_t) noexcept { operator delete(memory); }
+
 #define X(name) __typeof__(mono_##name) *mono_call_##name = nullptr;
 MONO_OPTIONAL_FUNCTIONS(X)
 #undef X

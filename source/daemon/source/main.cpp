@@ -71,7 +71,10 @@ static uint64_t shellui_options() {
 
   worker_set_colors(colors);
   worker_set_fan(bounded(settings, "fan.target", 0, FAN_TARGET_MAX),
-                 bounded(settings, "fan.stock", 0, FAN_TARGET_MAX));
+                 bounded(settings, "fan.stock", 0, FAN_TARGET_MAX),
+                 previous & SHELLUI_OPTION_GAME && previous & SHELLUI_OPTION_FAN
+                     ? read_fan_duty()
+                     : 0);
 
   uint32_t numbers[SHELLUI_NUMBER_COUNT];
 
@@ -247,9 +250,9 @@ static void *shellui_thread(void *) {
         hen_log(ERROR,
                 "[ShellUI] Worker is gone %lds after injection (system state "
                 "%d); SceShellUI was pid=%d, now pid=%d state=%d flags=%#llx",
-                lived, sceSystemStateMgrGetCurrentState(),
-                (int)injected_shell.process_id, (int)current.process_id,
-                current.state, (unsigned long long)current.flags);
+                lived, system_state(), (int)injected_shell.process_id,
+                (int)current.process_id, current.state,
+                (unsigned long long)current.flags);
 
         if (resting)
           hen_log(INFO,
@@ -364,7 +367,7 @@ static void *play_time_thread(void *) {
 
   while (!daemon_stopping) {
     const bool resting = rest_pending();
-    const int app_id = resting ? 0 : sceSystemServiceGetAppIdOfBigApp();
+    const int app_id = resting ? 0 : big_app_id();
 
     if (app_id != last_app || (app_id > 0 && app.tid.empty())) {
       app = app_id > 0 ? front_app() : process_info();

@@ -325,6 +325,7 @@ int sceKernelGetProsperoSystemSwVersion(struct OrbisKernelSwVersion *sw);
 int sceKernelGetCpuTemperature(int *out);
 int sceKernelGetSocSensorTemperature(int unk, int *out);
 __attribute__((weak)) int sceKernelGetCpuFrequency(void);
+uint64_t sceKernelGetTscFrequency(void);
 
 #ifdef __ORBIS__
 int sceKernelVirtualQuery(const void *addr, int flags, void *info, size_t size);
@@ -346,7 +347,7 @@ __attribute__((weak)) int sceKernelGetCpuUsage(struct thread_cpu_time *out,
                                                int *count);
 __attribute__((weak)) int sceKernelGetThreadName(uint32_t tid, char *name);
 
-int sceKernelGetHwSerialNumber(char *out);
+__attribute__((weak)) int sceKernelGetHwSerialNumber(char *out);
 int sceKernelGetHwModelName(char *out);
 int sceSystemServiceParamGetString(int id, char *value, size_t size);
 
@@ -360,13 +361,18 @@ __attribute__((weak)) int sceSystemServiceGetDisplaySafeAreaInfo(
 
 __attribute__((weak)) int get_page_table_stats(int vm, int type, int *total,
                                                int *free);
+__attribute__((weak)) int sceKernelGetPageTableStats(int *cpu_total,
+                                                     int *cpu_free,
+                                                     int *gpu_total,
+                                                     int *gpu_free);
 
 int sceNetCtlInit(void);
 int sceNetCtlGetInfo(int size, SceNetCtlInfo *info);
 
 int sceNotificationSend(int userId, bool isLogged, const char *toast);
 
-int sceSystemServiceGetAppIdOfBigApp(void);
+__attribute__((weak)) int sceSystemServiceGetAppIdOfBigApp(void);
+__attribute__((weak)) int sceLncUtilGetAppIdOfBigApp(void);
 int sceSystemServiceGetAppIdOfRunningBigApp(void);
 int sceSystemServiceGetAppTitleId(int app_id, char *title_id);
 
@@ -375,8 +381,8 @@ __attribute__((weak)) int sceLncUtilGetAppId(const char *title_id);
 int sceLncUtilLaunchApp(const char *title_id, const char *argv[],
                         struct lnc_app_param *param);
 
-int sceSystemStateMgrGetCurrentState(void);
-int sceSystemStateMgrTurnOff(void);
+__attribute__((weak)) int sceSystemStateMgrGetCurrentState(void);
+__attribute__((weak)) int sceSystemStateMgrTurnOff(void);
 
 int sceUserServiceInitialize(struct user_service_param *param);
 int sceUserServiceGetForegroundUser(int *userId);

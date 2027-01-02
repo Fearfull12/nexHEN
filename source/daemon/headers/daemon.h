@@ -58,6 +58,7 @@ void daemon_idle();
 void start_zombie_reaper();
 
 void prepare_for_rest(const char *why);
+int system_state();
 bool rest_pending();
 bool rest_active();
 void start_rest_watch();
@@ -171,6 +172,7 @@ void start_module_service();
 
 #ifdef __ORBIS__
 void autoload_plugins();
+unsigned read_fan_duty();
 #endif
 
 void update_fan_control();

@@ -45,8 +45,11 @@ bool fan_duty(unsigned &duty) {
   uint64_t chassis = 0;
 
 #ifdef __ORBIS__
-  if (!sceKernelGetCurrentFanDuty)
-    return false;
+  if (!sceKernelGetCurrentFanDuty) {
+    duty = __atomic_load_n(&api->fan_duty, __ATOMIC_ACQUIRE);
+
+    return duty > 0;
+  }
 #endif
 
   int result = sceKernelGetCurrentFanDuty(&raw, &chassis);
@@ -96,7 +99,7 @@ bool soc_temperature(int &celsius) {
 
 int running_app() {
 #ifdef __ORBIS__
-  int app = sceSystemServiceGetAppIdOfBigApp();
+  int app = big_app_id();
 
   __atomic_store_n(&api->game_app, app, __ATOMIC_RELEASE);
 
@@ -199,14 +202,27 @@ bool fps_headset(int pid) {
 
 namespace {
 constexpr int kVmSlots = 8;
+constexpr int kSharedVm = 1;
 
 bool page_stats(int vm, int type, int &total, int &free) {
   total = 0;
   free = 0;
 
-  return get_page_table_stats &&
-         get_page_table_stats(vm, type, &total, &free) != -1 && total > 0 &&
-         free >= 0 && free <= total;
+  if (get_page_table_stats) {
+    if (get_page_table_stats(vm, type, &total, &free) == -1)
+      return false;
+  } else {
+    int cpu[2] = {}, gpu[2] = {};
+
+    if (vm != kSharedVm || !sceKernelGetPageTableStats ||
+        sceKernelGetPageTableStats(&cpu[0], &cpu[1], &gpu[0], &gpu[1]))
+      return false;
+
+    total = type == 1 ? cpu[0] : gpu[0];
+    free = type == 1 ? cpu[1] : gpu[1];
+  }
+
+  return total > 0 && free >= 0 && free <= total;
 }
 }
 
@@ -339,7 +355,55 @@ int idle_core(uint32_t tid) {
 }
 }
 
+namespace {
+bool core_load(CpuLoad &load) {
+  static uint64_t idle_before, total_before;
+  long ticks[kCoreLimit * CPUSTATES] = {};
+  size_t size = sizeof(ticks);
+
+  if (!load.threads)
+    for (const auto &process : proc_list_light())
+      load.threads += process.threads;
+
+  if (sysctlbyname("kern.cp_times", ticks, &size, nullptr, 0))
+    return load.threads > 0;
+
+  uint64_t idle = 0, total = 0;
+
+  for (size_t i = 0; i < size / sizeof(ticks[0]); ++i) {
+    total += ticks[i];
+
+    if (i % CPUSTATES == CP_IDLE)
+      idle += ticks[i];
+  }
+
+  const uint64_t spent = total - total_before;
+
+  load.measured = total_before && total > total_before && idle >= idle_before;
+  load.average =
+      load.measured ? 100.0f - (idle - idle_before) * 100.0f / spent : 0.0f;
+  idle_before = idle;
+  total_before = total;
+
+  return true;
+}
+}
+
 namespace overlay_detail {
+uint32_t cpu_hertz() {
+  if (sceKernelGetCpuFrequency)
+    return (uint32_t)sceKernelGetCpuFrequency();
+
+  int megahertz = 0;
+  size_t size = sizeof(megahertz);
+
+  if (!sysctlbyname("dev.cpu.0.freq", &megahertz, &size, nullptr, 0) &&
+      megahertz > 0)
+    return (uint32_t)megahertz * 1000000u;
+
+  return (uint32_t)sceKernelGetTscFrequency();
+}
+
 bool cpu_load(CpuLoad &load) {
   static uint32_t idle_tid[kCoreLimit];
   static double idle_before[kCoreLimit];
@@ -350,7 +414,7 @@ bool cpu_load(CpuLoad &load) {
   load = {};
 
   if (!sceKernelGetCpuUsage || !sceKernelGetThreadName)
-    return false;
+    return core_load(load);
 
   timespec now{};
   int count = kThreadLimit;
@@ -366,7 +430,7 @@ bool cpu_load(CpuLoad &load) {
               sce_error(result).c_str());
     }
 
-    return false;
+    return core_load(load);
   }
 
   if (count > kThreadLimit)
@@ -389,6 +453,9 @@ bool cpu_load(CpuLoad &load) {
         cores = core + 1;
     }
   }
+
+  if (!cores)
+    return core_load(load);
 
   double idle_now[kCoreLimit] = {};
   bool timed_now[kCoreLimit] = {};

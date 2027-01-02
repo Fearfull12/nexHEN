@@ -235,6 +235,7 @@ void *shellui_worker(void *argument) {
         } else if (packet.set.kind == SHELLUI_SET_FAN) {
           __atomic_store_n(&c->fan_target, values[0], __ATOMIC_RELEASE);
           __atomic_store_n(&c->fan_stock, values[1], __ATOMIC_RELEASE);
+          __atomic_store_n(&c->fan_duty, values[2], __ATOMIC_RELEASE);
         } else if (packet.set.kind == SHELLUI_SET_NUMBERS) {
           for (unsigned i = 0; i < SHELLUI_NUMBER_COUNT; ++i)
             __atomic_store_n(&c->numbers[i], values[i], __ATOMIC_RELEASE);

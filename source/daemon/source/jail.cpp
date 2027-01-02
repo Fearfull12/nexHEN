@@ -106,7 +106,7 @@ static process_info jail_target(pid_t override_pid) {
   if (app.process_id > 0)
     return app;
 
-  const int app_id = sceSystemServiceGetAppIdOfBigApp();
+  const int app_id = big_app_id();
 
   for (const process_info &candidate : proc_list()) {
     if (app_id < 0 || candidate.app_id != app_id)

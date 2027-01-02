@@ -335,6 +335,9 @@ struct shellui_context {
   int (*getsockname_fn)(int, struct sockaddr *, socklen_t *);
   uintptr_t features;
   uint32_t feature_capacity;
+  volatile uint32_t fan_duty;
+  char serial[18];
+  char model[32];
 };
 
 struct shellui_logs_reply {
@@ -373,7 +376,7 @@ void worker_forget(void);
 void worker_flush_logs(void);
 void worker_set_options(uint64_t options);
 void worker_set_colors(const uint32_t *colors);
-void worker_set_fan(uint32_t target, uint32_t stock);
+void worker_set_fan(uint32_t target, uint32_t stock, uint32_t duty);
 void worker_set_numbers(const uint32_t *numbers);
 int worker_game_app(void);
 void worker_publish_fps(int app, uint32_t centihz, uint32_t second);

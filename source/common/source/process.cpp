@@ -223,6 +223,7 @@ static std::vector<process_info> query_processes(int what, int arg,
                                info.start_microseconds -
                                (boot_stable ? boot : 0);
       info.state = ki->ki_stat;
+      info.threads = ki->ki_numthreads;
       info.flags = ki->ki_flag;
       info.wmesg.assign(ki->ki_wmesg,
                         strnlen(ki->ki_wmesg, sizeof(ki->ki_wmesg)));
@@ -359,8 +360,22 @@ std::string proc_tid(pid_t pid) {
 
 #ifdef __ORBIS__
 
+int big_app_id() {
+  if (sceSystemServiceGetAppIdOfBigApp)
+    return sceSystemServiceGetAppIdOfBigApp();
+
+  if (sceLncUtilGetAppIdOfBigApp)
+    return sceLncUtilGetAppIdOfBigApp();
+
+  return find_in_proc_list([](const auto &p) {
+           return p.app_id > 0 && valid_title_id(p.tid) &&
+                  p.tid.compare(0, 4, "NPXS") != 0 && !emulator_helper(p);
+         })
+      .app_id;
+}
+
 process_info front_app() {
-  int app = sceSystemServiceGetAppIdOfBigApp();
+  int app = big_app_id();
 
   if (app <= 0)
     return {};

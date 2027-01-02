@@ -163,11 +163,14 @@ static bool user_signed_in() {
   return result == 0 && user != -1;
 }
 
+int system_state() {
+  return sceSystemStateMgrGetCurrentState ? sceSystemStateMgrGetCurrentState()
+                                          : 0;
+}
+
 bool rest_pending() { return resting.load(); }
 
-bool rest_active() {
-  return resting.load() || rest_state(sceSystemStateMgrGetCurrentState());
-}
+bool rest_active() { return resting.load() || rest_state(system_state()); }
 
 void prepare_for_rest(const char *why) {
   if (resting.exchange(true))
@@ -190,7 +193,8 @@ void prepare_for_rest(const char *why) {
 }
 
 static void turn_off_instead() {
-  if (turn_off_asked || !config_enabled("power.skip_rest"))
+  if (turn_off_asked || !sceSystemStateMgrTurnOff ||
+      !config_enabled("power.skip_rest"))
     return;
 
   turn_off_asked = true;
@@ -239,7 +243,7 @@ static void *rest_watch(void *) {
   int64_t clock_offset = time(nullptr) - uptime_seconds();
 
   for (;;) {
-    const int state = sceSystemStateMgrGetCurrentState();
+    const int state = system_state();
     const int64_t now = uptime_seconds();
     const int64_t offset = time(nullptr) - now;
 

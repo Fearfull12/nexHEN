@@ -773,8 +773,8 @@ void sample_overlay(time_t now) {
   write_runtime(next.value[kRuntime],
                 app > 0 && now >= started ? (unsigned long)(now - started) : 0);
 
-  if ((options & SHELLUI_OPTION_CPU_FREQ) && sceKernelGetCpuFrequency) {
-    uint32_t hz = (uint32_t)sceKernelGetCpuFrequency();
+  if (options & SHELLUI_OPTION_CPU_FREQ) {
+    const uint32_t hz = cpu_hertz();
 
     if (hz >= 100000000u && hz <= 4000000000u)
       snprintf(next.value[kFrequency], kReadingSize, "%.2f GHz",
@@ -785,7 +785,8 @@ void sample_overlay(time_t now) {
 
   if ((options & (SHELLUI_OPTION_CPU_AVERAGE | SHELLUI_OPTION_THREADS)) &&
       cpu_load(load)) {
-    snprintf(next.value[kThreads], kReadingSize, "%d", load.threads);
+    if (load.threads > 0)
+      snprintf(next.value[kThreads], kReadingSize, "%d", load.threads);
 
     if (load.measured)
       snprintf(next.value[kAverage], kReadingSize, "%.0f%%", load.average);

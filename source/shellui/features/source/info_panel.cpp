@@ -29,6 +29,7 @@ along with this program; see the file COPYING. If not, see
 #include "helpers.h"
 
 #include "overlay.h"
+#include "shellui_hooks.h"
 #include "utilities.h"
 
 #include <optional>
@@ -83,6 +84,25 @@ constexpr InfoField info_fields[kInfoCount] = {
 };
 
 std::optional<std::string> device_value(size_t kind, const std::string &native);
+
+std::string dashed_serial(std::string serial) {
+  if (serial.size() > 10) {
+    serial.insert(10, "-");
+    serial.insert(2, "-");
+  }
+
+  return serial;
+}
+
+std::string mac_text(const uint8_t *address) {
+  char text[24];
+
+  snprintf(text, sizeof(text), "%02X:%02X:%02X:%02X:%02X:%02X", address[0],
+           address[1], address[2], address[3], address[4], address[5]);
+
+  return text;
+}
+
 const char *separator(size_t kind) { return kind == kHenVersion ? " " : ": "; }
 
 std::optional<std::string> info_value(size_t kind, const std::string &native) {
@@ -116,15 +136,21 @@ std::vector<std::string> info_rows(int section, const std::string &native) {
 
 constexpr unsigned kStatusFrames = 60;
 constexpr unsigned kPanelChildren = 32;
+constexpr int kSceneCount = 6;
+constexpr float kLabelGap = 4.0f;
+constexpr const char *kSystemLabelName = "id_hen_system_info";
 
 uint32_t area_handle;
 uint32_t panel_handle;
 uint32_t timer_handle;
 bool was_visible;
 bool timer_was_running;
+bool panel_missing;
+bool own_system_label;
 unsigned panel_frames;
 
 char status_address[64];
+char status_mac_address[24];
 char status_host_name[256];
 char status_system_name[65];
 
@@ -169,9 +195,37 @@ std::optional<std::string> present(const std::string &value) {
   return value;
 }
 
+std::string first_of(const std::string &value, const std::string &fallback) {
+  return value.empty() ? fallback : value;
+}
+
+std::string hardware_name(const char *stored) {
+  std::string name;
+
+  for (; *stored >= ' ' && *stored < 0x7f; stored++)
+    name += *stored;
+
+  return name;
+}
+
 std::optional<std::string> device_value(size_t kind,
                                         const std::string &native) {
+  const std::string shown = native_value(native, info_fields[kind].label);
+
   switch (kind) {
+  case kOperationMode:
+    return first_of(shown, "Base");
+
+  case kMacAddress:
+    return present(first_of(
+        shown, first_of(native_value(native, "MAC Addr"), status_mac_address)));
+
+  case kSerial:
+    return present(first_of(shown, dashed_serial(hardware_name(api->serial))));
+
+  case kModel:
+    return present(first_of(shown, hardware_name(api->model)));
+
   case kTrcCheck:
     return "Disable";
 
@@ -188,11 +242,20 @@ std::optional<std::string> device_value(size_t kind,
     return present(status_system_name);
 
   default:
-    return present(native_value(native, info_fields[kind].label));
+    return present(shown);
   }
 }
 
 void read_status() {
+  union {
+    uint8_t bytes[256];
+    uint64_t alignment;
+  } info{};
+
+  if (api->net_info && !api->net_info(NET_CTL_INFO_ETHER_ADDR, &info))
+    snprintf(status_mac_address, sizeof(status_mac_address), "%s",
+             mac_text(info.bytes).c_str());
+
   snprintf(status_address, sizeof(status_address), "%s",
            net_text(NET_CTL_INFO_IP_ADDRESS).c_str());
   snprintf(status_host_name, sizeof(status_host_name), "%s",
@@ -284,6 +347,95 @@ void hide_label(PanelLabel &label) {
   set_property_value(widget, "Text", handle_target(label.replacement));
 }
 
+std::string widget_name(MonoObject *widget) {
+  return Mono_to_String((MonoString *)get_property_object(
+      mono_object_get_class(widget), widget, "Name"));
+}
+
+MonoObject *find_widget(MonoObject *root, const char *name) {
+  void *args[] = {mono_string_new(Root_Domain, name)};
+
+  return call_method(root, "FindWidgetByName", 1, args);
+}
+
+MonoObject *find_panel(MonoObject *area) {
+  if (MonoObject *panel = get_field_value(area, "m_devKitPanel"))
+    return panel;
+
+  MonoObject *top = call_method(area, "GetTopScene", 0);
+
+  for (int i = 0; i < (top ? 1 : kSceneCount); i++) {
+    void *args[] = {&i};
+    MonoObject *scene =
+        top ? top : call_method(area, "GetContainerScene", 1, args);
+    MonoObject *root = scene ? get_property_object(mono_object_get_class(scene),
+                                                   scene, "RootWidget")
+                             : nullptr;
+
+    if (MonoObject *label = find_widget(root, "SYSINFOTEXT"))
+      return get_field_value(label, "parent");
+  }
+
+  return nullptr;
+}
+
+void add_system_label(MonoObject *panel) {
+  MonoObject *info = handle_target(info_label.widget);
+
+  if (!info || system_label.widget)
+    return;
+
+  MonoClass *klass = mono_object_get_class(info);
+  MonoObject *label = find_widget(panel, kSystemLabelName);
+  const bool missing = !label;
+
+  if (missing)
+    label = create_label(
+        kSystemLabelName, Get_Property<float>(klass, info, "X"), 0.0f, " ",
+        get_property_object(klass, info, "Font"), 0, 0, 1.0f, 1.0f, 1.0f, 1.0f);
+
+  if (!label)
+    return;
+
+  system_label.widget = mono_gchandle_new(label, 0);
+  own_system_label = true;
+
+  if (missing) {
+    Set_Property(klass, label, "LineSpacing",
+                 Get_Property<float>(klass, info, "LineSpacing"));
+    widget_append_child(panel, label);
+  }
+}
+
+void stack_labels(MonoObject *panel) {
+  MonoClass *panel_class = mono_object_get_class(panel);
+
+  if (!info_label.widget ||
+      get_property_object(panel_class, panel, "LayoutRule"))
+    return;
+
+  float y = kLabelGap;
+
+  for (const PanelLabel *label : {&info_label, &network_label, &system_label}) {
+    MonoObject *widget = handle_target(label->widget);
+
+    if (!widget)
+      continue;
+
+    MonoClass *klass = mono_object_get_class(widget);
+    const float height = Invoke<float>(pui_img, klass, widget, "GetTextHeight");
+
+    if (height <= 0.0f)
+      return;
+
+    Set_Property(klass, widget, "Y", y);
+    Set_Property(klass, widget, "Height", height);
+    y += height + kLabelGap;
+  }
+
+  Set_Property(panel_class, panel, "Height", y);
+}
+
 void find_labels(MonoObject *panel) {
   MonoObject *child = get_field_value(panel, "firstChild");
 
@@ -293,7 +445,9 @@ void find_labels(MonoObject *panel) {
 
     if (text.rfind("System Software:", 0) == 0)
       slot = &info_label;
-    else if (text.rfind("IP Address:", 0) == 0)
+    else if (text.rfind("IP Addr", 0) == 0 ||
+             (text.empty() && info_label.widget &&
+              widget_name(child) == "IPTEXT"))
       slot = &network_label;
     else if (text.rfind("Serial No:", 0) == 0)
       slot = &system_label;
@@ -321,8 +475,11 @@ void show_info_panel() {
   if (handle_target(area_handle) != area)
     remove_info_panel();
 
+  if (panel_missing)
+    return;
+
   if (!panel_handle) {
-    MonoObject *panel = get_field_value(area, "m_devKitPanel");
+    MonoObject *panel = find_panel(area);
     MonoObject *timer = get_field_value(area, "m_updatePanelTimer");
 
     was_visible = panel && Get_Property<bool>(mono_object_get_class(panel),
@@ -341,14 +498,19 @@ void show_info_panel() {
       if (!ok)
         return;
 
-      panel = get_field_value(area, "m_devKitPanel");
+      panel = find_panel(area);
       timer = get_field_value(area, "m_updatePanelTimer");
     }
 
-    if (!panel)
-      return;
-
     area_handle = mono_gchandle_new(area, 0);
+
+    if (!panel) {
+      panel_missing = true;
+      hen_log(WARN, "[InfoPanel] The info panel was created but not found");
+
+      return;
+    }
+
     panel_handle = mono_gchandle_new(panel, 0);
 
     if (timer) {
@@ -367,6 +529,9 @@ void show_info_panel() {
 
     if (!info_label.widget || !network_label.widget || !system_label.widget)
       find_labels(handle_target(panel_handle));
+
+    if (!sceKernelGetHwSerialNumber)
+      add_system_label(handle_target(panel_handle));
   }
 
   update_label(info_label, kInfoSection, refresh);
@@ -377,6 +542,9 @@ void show_info_panel() {
                    ? "\n" + Mono_to_String((MonoString *)handle_target(
                                 model_label.original))
                    : "");
+
+  if (refresh && !sceKernelGetHwSerialNumber)
+    stack_labels(handle_target(panel_handle));
 }
 
 void hide_info_panel() {
@@ -387,7 +555,7 @@ void hide_info_panel() {
   if (!area.get())
     return;
 
-  MonoRoot panel(get_field_value(area.get(), "m_devKitPanel"));
+  MonoRoot panel(find_panel(area.get()));
   MonoRoot timer(get_field_value(area.get(), "m_updatePanelTimer"));
 
   if (timer.get())
@@ -466,13 +634,7 @@ std::string mac_address_text() {
     return "";
   }
 
-  char text[24];
-
-  snprintf(text, sizeof(text), "%02X:%02X:%02X:%02X:%02X:%02X",
-           info.ether_addr[0], info.ether_addr[1], info.ether_addr[2],
-           info.ether_addr[3], info.ether_addr[4], info.ether_addr[5]);
-
-  return text;
+  return mac_text(info.ether_addr);
 }
 
 constexpr uint64_t kSlowRefreshUs = 5000000;
@@ -688,14 +850,7 @@ std::string hw_serial_text() {
     return "N/A";
   }
 
-  std::string serial(buffer, strnlen(buffer, sizeof(buffer)));
-
-  if (serial.size() > 10) {
-    serial.insert(10, "-");
-    serial.insert(2, "-");
-  }
-
-  return serial;
+  return dashed_serial(std::string(buffer, strnlen(buffer, sizeof(buffer))));
 }
 
 std::string hw_model_text() {
@@ -1003,6 +1158,10 @@ void remove_info_panel() {
 #ifdef __ORBIS__
   restore_label(info_label);
   restore_label(network_label);
+
+  if (own_system_label)
+    remove_widget(&system_label.widget);
+
   restore_label(system_label);
   restore_label(model_label);
 
@@ -1021,6 +1180,7 @@ void remove_info_panel() {
   release_handle(&area_handle);
 
   was_visible = timer_was_running = false;
+  panel_missing = own_system_label = false;
   panel_frames = 0;
 #endif
 #ifdef __PROSPERO__

@@ -38,6 +38,7 @@ struct process_info {
   int32_t thread_id = 0;
   std::string thread_name;
   int state = 0;
+  int threads = 0;
   uint64_t flags = 0;
   std::string wmesg, lockname;
 };
@@ -62,6 +63,10 @@ std::string proc_name(pid_t pid);
 std::string proc_tid(pid_t pid);
 
 process_info front_app();
+
+#ifdef __ORBIS__
+int big_app_id();
+#endif
 
 #ifdef __PROSPERO__
 

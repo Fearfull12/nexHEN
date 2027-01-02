@@ -42,7 +42,9 @@ along with this program; see the file COPYING. If not, see
 
 #define FAN_GET_AUTOSERVO 0xC01C8F08UL
 #define FAN_SET_AUTOSERVO 0xC01C8F07UL
+#define FAN_GET_DUTY 0xC0148F02UL
 #define FAN_CONFIG_SIZE 28
+#define FAN_DUTY_WORDS 10
 #define FAN_TARGET_BYTE 5
 #define FAN_POLL_SECONDS 2
 #define FAN_VERIFY_TRIES 10
@@ -188,6 +190,27 @@ bool set_fan_target(unsigned requested, std::string &error) {
 
   return false;
 }
+
+#ifdef __ORBIS__
+
+unsigned read_fan_duty() {
+  if (sceKernelGetCurrentFanDuty)
+    return 0;
+
+  uint16_t reply[FAN_DUTY_WORDS]{};
+  int fd = open("/dev/icc_fan", FAN_OPEN_FLAGS);
+
+  if (fd < 0)
+    return 0;
+
+  const bool answered = !ioctl(fd, FAN_GET_DUTY, reply);
+
+  close(fd);
+
+  return answered ? reply[1] : 0;
+}
+
+#endif
 
 void update_fan_control() {
   static time_t next;
