@@ -28,6 +28,7 @@ along with this program; see the file COPYING. If not, see
 
 #include <sys/elf64.h>
 
+#include "fps.h"
 #include "mounts.h"
 #include "nineS.hpp"
 #include "pkg.h"
@@ -38,6 +39,9 @@ along with this program; see the file COPYING. If not, see
 #define NIGHTLY_URL                                                            \
   "https://nightly.link/ItsJokerZz/nexHEN/workflows/build.yml/nightly/" NAME   \
   "-" PLATFORM_NAME ".zip"
+#define KSTUFF_URL                                                             \
+  "https://nightly.link/EchoStretch/kstuff-ng/workflows/build.yml/main/"       \
+  "kstuff-elf.zip"
 
 struct IpcListeners {
   int network = -1;
@@ -48,7 +52,7 @@ bool ipc_listen(IpcListeners &listeners);
 void ipc_close(IpcListeners &listeners);
 void ipc_serve(const IpcListeners &listeners);
 
-bool spawn_thread(void *(*entry)(void *));
+bool spawn_thread(void *(*entry)(void *), void *argument = nullptr);
 bool daemon_should_stop();
 void daemon_idle();
 void start_zombie_reaper();
@@ -69,6 +73,8 @@ bool self_program_headers(const std::string &path,
 
 bool restart_allowed(bool daemon, std::string &message);
 void restart_now(bool daemon);
+bool unload_allowed(std::string &message);
+void unload_now();
 
 bool mount_drives(bool wanted, std::string &message);
 
@@ -82,7 +88,7 @@ void unpack_progress(uint64_t done, uint64_t total);
 uint64_t github_archive_entries(const std::string &url);
 std::string progress_status();
 bool sync_clock(std::string &message);
-void sync_clock_at_start();
+void auto_sync_clock();
 
 #ifdef __ORBIS__
 bool revive_services();
@@ -131,6 +137,8 @@ std::string describe_packages(const std::string &list);
 std::string list_plugins();
 std::string list_processes();
 void *process_autoload_thread(void *);
+bool elf_plugin(const std::string &path);
+void drop_missing_plugins();
 bool set_plugin(pid_t pid, const std::string &path, bool enabled,
                 std::string &message);
 bool set_plugin_rule(const std::string &name, const std::string &title,
@@ -153,14 +161,16 @@ struct abi_spoof {
 };
 struct process_info;
 bool plugin_visible(const process_info &game, const std::string &path);
+GameRoom game_room(const process_info &game);
+void open_game_code(pid_t pid);
 void start_early_load_watch();
 pid_t held_game_pid();
 long module_call(bool load, pid_t pid, const char *path, uint32_t handle,
                  const char *source);
+void start_module_service();
 
 #ifdef __ORBIS__
 void autoload_plugins();
-void start_module_service();
 #endif
 
 void update_fan_control();
@@ -174,28 +184,41 @@ std::string title_versions();
 std::string installed_size(const std::string &tid);
 std::vector<int> version_parts(const std::string &text);
 std::string installed_version(const std::string &tid, const char *base = "");
+bool installed_details(const std::string &tid, std::string &content,
+                       std::string &version);
 bool toggle_cheat(size_t index);
 bool download_cheats(int source, const std::string &title_id = "",
                      bool everything = false);
 
 std::string patch_list_status(const std::string &tid);
 int each_zip_entry(
-    const std::string &zip,
+    std::string_view zip,
     const std::function<void(const std::string &, const std::string &)> &visit);
+bool unzip_file(std::string_view zip, const std::string &wanted,
+                const char *path);
 bool set_patch(const std::string &request, bool enabled);
 bool download_patches(int source);
 bool patches_wanted(const std::string &tid);
+std::vector<std::string> pro_mode_titles();
 struct process_info;
-void apply_patches(const process_info &game);
+void apply_patches(const process_info &game, uintptr_t busy = 0,
+                   uintptr_t busy_end = 0, bool locked = false);
 
 #ifdef __PROSPERO__
 bool wants_120hz(const std::string &tid);
-void enable_120hz(const process_info &game);
-void allow_high_resolution(const process_info &game);
+constexpr size_t kHfrCodeRoom = 0x100;
+constexpr size_t kHfrDataRoom = 0x30;
+void allow_4k_output(const process_info &game);
+void keep_display_service_loaded();
+void enable_120hz(const process_info &game, uintptr_t code, uintptr_t address);
+void import_slots(pid_t pid, uint32_t skip, const char *const (&names)[2],
+                  std::vector<uintptr_t> (&slots)[2], const char *folder = "");
+void update_launch_flags();
 #endif
 
 enum patch_result { PATCH_DONE, PATCH_UNVERIFIED, PATCH_FAILED };
 
+bool read_game(pid_t pid, uintptr_t addr, std::vector<uint8_t> &bytes);
 patch_result write_patch(pid_t pid, uintptr_t addr,
                          const std::vector<uint8_t> &bytes, bool verify);
 
@@ -223,6 +246,9 @@ public:
 
 bool start_update(const std::string &url, std::string &message);
 void start_update_check();
+#ifdef __PROSPERO__
+void start_kstuff_update(bool turned_on);
+#endif
 bool apply_update(const char *path, std::string &message);
 
 #ifdef __ORBIS__
@@ -237,13 +263,8 @@ extern std::atomic_bool daemon_loader_reload;
 bool ensure_binldr();
 void run_pending_autoload();
 
-void update_fps(unsigned options);
-void stop_fps();
-
 #endif
 
-bool headset_loaded(pid_t pid);
-bool headset_open(pid_t pid);
 void *headset_thread(void *);
 #ifdef __PROSPERO__
 void *game_memory_thread(void *);

@@ -137,10 +137,18 @@ void on_render_detour(MonoObject *instance) {
 
 static const char *refresh_key_for_page(const std::string &id) {
   if (id == "id_debug_settings")
-    return open_page == "cheats" ? "cheats" : toolbox_refresh_key();
+    return cheats_served_shortcut && open_page == "cheats"
+               ? "cheats"
+               : toolbox_refresh_key();
 
   if (id == "id_cheats")
     return "cheats";
+
+  if (id == "id_patches")
+    return "patches";
+
+  if (id == "id_payloads")
+    return "payloads";
 
   if (id == "id_auto_payloads")
     return "auto_payloads";
@@ -161,6 +169,11 @@ static const char *refresh_key_for_page(const std::string &id) {
     return kFolderSortKey;
 
   static std::string keyed;
+
+  if (id.starts_with(kPackagePagePrefix)) {
+    keyed = kPackageSourceFile + id.substr(strlen(kPackagePagePrefix));
+    return keyed.c_str();
+  }
 
   if (id.starts_with(kPluginAutoPage)) {
     keyed = kPluginAutoFile + id.substr(strlen(kPluginAutoPage));
@@ -214,7 +227,8 @@ static bool remove_focused_queue_entry() {
 }
 
 static bool move_focused_payload(MonoObject *page, int delta) {
-  std::string name = auto_payload_name(focused_item_id());
+  const std::string id = focused_item_id();
+  const std::string name = auto_payload_name(id);
 
   if (name.empty())
     return false;
@@ -242,7 +256,7 @@ static bool move_focused_payload(MonoObject *page, int delta) {
   if (!save_order(names))
     return false;
 
-  pending_focus = kAutoPayloadPrefix + std::to_string(target + 1);
+  pending_focus = id;
 
   queue_page_refresh(page, "auto_payloads");
 
@@ -344,6 +358,22 @@ static void poll_hint_buttons() {
   queue_page_refresh(page, key);
 }
 
+static void sync_live_page() {
+  static unsigned frames;
+
+  if (refresh_manager || frames++ % kLiveFrames)
+    return;
+
+  MonoObject *page = our_settings_page() ? current_setting_page() : nullptr;
+  WatchedPage shown{get_property_value(page, "Id"), {}, patch_title};
+
+  if (const char *key = refresh_key_for_page(shown.id))
+    shown.key = key;
+
+  if (page_updated(shown))
+    queue_page_refresh(page, shown.key.c_str(), true);
+}
+
 void on_render_detour(MonoObject *Instance) {
   if (!OnRender_orig)
     return;
@@ -354,6 +384,7 @@ void on_render_detour(MonoObject *Instance) {
 
   align_right_hints();
   poll_hint_buttons();
+  sync_live_page();
   run_pending_page_refresh();
   sync_debug_row();
   run_clock_pass();

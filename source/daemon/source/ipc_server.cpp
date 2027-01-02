@@ -132,7 +132,12 @@ struct Request {
   bool flag(size_t index) const { return args[index].number != 0; }
 };
 
-enum After { AFTER_NOTHING, AFTER_RESTART_SHELLUI, AFTER_RESTART_DAEMON };
+enum After {
+  AFTER_NOTHING,
+  AFTER_RESTART_SHELLUI,
+  AFTER_RESTART_DAEMON,
+  AFTER_UNLOAD
+};
 
 struct Reply {
   uint32_t status = IPC_OK;
@@ -374,6 +379,11 @@ Reply setting(Request &request) {
     mount_drives(saved, message);
   }
 
+#ifdef __PROSPERO__
+  if (key == "debug.update_kstuff" && saved)
+    start_kstuff_update(true);
+#endif
+
   return ok(saved ? "1" : "0");
 }
 
@@ -546,6 +556,17 @@ Reply restart(bool daemon) {
           daemon ? AFTER_RESTART_DAEMON : AFTER_RESTART_SHELLUI};
 }
 
+Reply unload() {
+  std::string message;
+
+  if (!unload_allowed(message)) {
+    notify("%s", message.c_str());
+    return fail(message);
+  }
+
+  return {IPC_OK, message, AFTER_UNLOAD};
+}
+
 Reply clock_sync() {
   std::string message;
   bool queued = sync_clock(message);
@@ -567,6 +588,9 @@ Reply action(Request &request) {
 
   case ACTION_RESTART_DAEMON:
     return restart(true);
+
+  case ACTION_UNLOAD:
+    return unload();
 
   case ACTION_UPDATE:
     if (number_arg(request, 1, value))
@@ -664,22 +688,12 @@ Reply app_details(Request &request) {
   if (!text_arg(request, 0, tid) || tid.size() != 9)
     return fail("Expected a title id");
 
-  for (const char *base : {"", "external/"}) {
-    const std::string meta =
-        "/system_data/priv/appmeta/" + std::string(base) + tid + "/";
-    std::string content =
-        sfo_text(read_text_file(meta + "param.sfo"), "CONTENT_ID");
+  std::string content;
+  std::string version;
 
-    if (content.empty())
-      content = json_value(read_text_file(meta + "param.json"), "contentId");
-
-    const std::string version = installed_version(tid, base);
-
-    if (!content.empty() || !version.empty())
-      return ok(content + "\n" + version);
-  }
-
-  return fail("That title is not installed");
+  return installed_details(tid, content, version)
+             ? ok(content + "\n" + version)
+             : fail("That title is not installed");
 }
 
 Reply prx_call(Request &request, bool load) {
@@ -864,7 +878,12 @@ void serve_client(int client, bool network) {
     if (line.size() > 160)
       line.resize(160);
 
-    hen_log(INFO, "[IPC] %s -> %u %s", command->name, reply.status,
+    std::string name = command->name;
+
+    if (request.command == SET_SETTING && request.has(0))
+      name += " " + request.text(0);
+
+    hen_log(INFO, "[IPC] %s -> %u %s", name.c_str(), reply.status,
             line.c_str());
   }
 
@@ -878,6 +897,8 @@ void serve_client(int client, bool network) {
     restart_now(false);
   else if (reply.after == AFTER_RESTART_DAEMON)
     restart_now(true);
+  else if (reply.after == AFTER_UNLOAD)
+    unload_now();
 }
 
 }

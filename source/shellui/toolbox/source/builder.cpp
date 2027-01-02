@@ -271,15 +271,6 @@ void append_footer(XMLDocument &doc, XMLElement *list) {
 
 #endif
 
-std::string row_id(const char *prefix, const std::string &key, size_t index) {
-#ifdef __ORBIS__
-  return hex_id(prefix, key);
-#endif
-#ifdef __PROSPERO__
-  return prefix + std::to_string(index + 1);
-#endif
-}
-
 std::string running_title_id() {
 #ifdef __ORBIS__
   XMLDocument doc;

@@ -31,12 +31,16 @@ along with this program; see the file COPYING. If not, see
 namespace {
 
 constexpr uint64_t kSafeExtra = 3ULL << 30;
-constexpr uint64_t kAppPointerGap = 0x60d8;
-constexpr uint64_t kBackingGap = 0x28;
 constexpr uint64_t kGuessBase = 5888ULL << 20;
 constexpr uint64_t kPage = 0x1000;
 constexpr uint64_t kDataSpanMax = 0x10000000;
-constexpr unsigned kBlockWords = 40;
+constexpr unsigned kFrontWords = 4;
+constexpr unsigned kRefsAt = 28;
+constexpr unsigned kBlockWords = kRefsAt + 3;
+constexpr unsigned kRecordWords = 48;
+constexpr unsigned kRecordGap = 8;
+constexpr uint64_t kRecordReach = 0x10000;
+constexpr uint64_t kReadyMark = 0x4400000;
 constexpr unsigned kRefsMax = 16;
 constexpr uint64_t kDmapSpan = 0x1000000000ULL;
 constexpr uint64_t kHeapStart = 0xffffff8000000000ULL;
@@ -51,17 +55,20 @@ constexpr int64_t kTitleWaitMs = 10000;
 constexpr int64_t kProcScanMs = 25;
 constexpr int64_t kRiseSlackUs = 500000;
 constexpr uint64_t kFlexibleShift = 256ULL << 20;
-constexpr uint64_t kFlexibleField = 0xa8;
 constexpr uint64_t kFlexibleSlack = 16ULL << 20;
 constexpr uint64_t kFlexibleMin = 16ULL << 20;
 constexpr uint64_t kFlexibleAligned = 0x3fff;
 constexpr int64_t kFlexibleWaitMs = 10000;
 constexpr useconds_t kFlexiblePollUs = 50000;
-constexpr int64_t kRestartCheckMs = 1000;
-constexpr int64_t kCreateSettleMs = 300;
+constexpr int64_t kCreateWaitMs = 300;
+constexpr useconds_t kCreateSettleUs = 5000;
+constexpr uint64_t kLateCarve = 32ULL << 20;
+constexpr uint64_t kSmallestStock = 0x128000000ULL;
 constexpr size_t kFlexibleCandidates = 1024;
 constexpr int kFlexibleChecks = 5;
 constexpr int64_t kFlexibleHoldMs = 8000;
+constexpr int64_t kPendingHoldMs = 1500;
+constexpr int64_t kCloseWaitMs = 1000;
 
 struct extended_block {
   uint64_t size;
@@ -69,17 +76,40 @@ struct extended_block {
 };
 
 struct app_budget {
-  uint64_t record, area, room, flexible;
+  uint64_t record, area, room, used, flexible, flexible_field;
+  bool ps4;
+};
+
+struct app_slot {
+  uint64_t backing, pointer;
+  unsigned ready;
 };
 
 std::map<std::string, uint64_t> stock_areas;
-std::atomic<bool> flexible_busy{false};
+std::atomic<bool> memory_pending{false}, flexible_busy{false};
+uint64_t raised_size = 0;
+
+size_t read_kernel(uint64_t va, void *out, size_t size) {
+  size_t done = 0;
+
+  while (done < size) {
+    unsigned long pa = 0, len = 0;
+    const size_t part =
+        std::min<size_t>(size - done, kPage - ((va + done) & (kPage - 1)));
+
+    if (kernel_proc_getpaddr(0, va + done, &pa, &len) || !pa ||
+        kernel_copyout(KERNEL_ADDRESS_DMAP_BASE + pa, (uint8_t *)out + done,
+                       part))
+      break;
+
+    done += part;
+  }
+
+  return done;
+}
 
 bool read_kernel_page(uint64_t va, uint8_t *page) {
-  unsigned long pa = 0, len = 0;
-
-  return !kernel_proc_getpaddr(0, va, &pa, &len) && pa &&
-         !kernel_copyout(KERNEL_ADDRESS_DMAP_BASE + pa, page, kPage);
+  return read_kernel(va, page, kPage) == kPage;
 }
 
 uint64_t kernel_data_end() {
@@ -98,41 +128,86 @@ uint64_t kernel_data_end() {
   return va & ~(kPage - 1);
 }
 
-unsigned refs_offset() {
-  const uint32_t version = kernel_get_fw_version() >> 16;
-
-  return version < 0x300   ? 0x18
-         : version < 0x700 ? 0x28
-         : version < 0x900 ? 0x40
-                           : 0x58;
+bool heap_pointer(uint64_t value) {
+  return value >= kHeapStart && value < kHeapEnd;
 }
 
-bool block_shape(const uint64_t *q, unsigned at, bool &anchored) {
-  const uint64_t size = q[0];
-  const uint64_t dmap = KERNEL_ADDRESS_DMAP_BASE;
+bool direct_pointer(uint64_t value) {
+  return value >= KERNEL_ADDRESS_DMAP_BASE &&
+         value < KERNEL_ADDRESS_DMAP_BASE + kDmapSpan;
+}
 
-  if (size && ((size & kAligned) || size > kTotalMax))
-    return false;
+bool memory_size(uint64_t value) {
+  return value >= kTotalMin && value <= kTotalMax && !(value & kAligned);
+}
 
-  if (q[at] >= kRefsMax || (q[at + 1] & kAligned) || q[at + 1] < kTotalMin ||
-      q[at + 1] > kTotalMax || (q[at + 2] & kAligned) ||
-      q[at + 2] > q[at + 1] + size)
-    return false;
+unsigned size_index(const uint64_t *q) {
+  unsigned heap = 0;
 
-  anchored = false;
+  if (q[kRefsAt] >= kRefsMax || !memory_size(q[kRefsAt + 1]) ||
+      (q[kRefsAt + 2] & kAligned))
+    return 0;
 
-  for (unsigned heap = 1; !anchored && heap + 3 < at; ++heap) {
-    if (q[heap] < kHeapStart || q[heap] >= kHeapEnd)
+  for (unsigned at = kRefsAt - 1; at >= kFrontWords; --at) {
+    if (heap_pointer(q[at]) && direct_pointer(q[at + 1]))
+      heap = at;
+
+    if (!heap || (q[at] & kAligned) || q[at] > kTotalMax)
       continue;
 
-    unsigned run = heap + 1;
+    const unsigned last = direct_pointer(q[at - 1]) ? at - 1 : at - 2;
 
-    while (run < at && q[run] >= dmap && q[run] < dmap + kDmapSpan)
-      ++run;
-
-    anchored = run >= heap + 4;
+    if (direct_pointer(q[last]) && direct_pointer(q[last - 1]) &&
+        direct_pointer(q[last - 2]))
+      return q[kRefsAt + 2] <= q[kRefsAt + 1] + q[at] ? at : 0;
   }
 
+  return 0;
+}
+
+extended_block block_from(uint64_t window, unsigned at) {
+  return {window + at * 8, window + kRefsAt * 8};
+}
+
+void save_extended_block(const extended_block &block) {
+  char text[64];
+  const int length = snprintf(
+      text, sizeof(text), "%#x %#lx %#lx\n", (unsigned)kernel_get_fw_version(),
+      (unsigned long)(block.size - KERNEL_ADDRESS_DATA_BASE),
+      (unsigned long)(block.refs - block.size));
+
+  write_asset(EXTENDED_MEMORY_FILE, reinterpret_cast<uint8_t *>(text), length);
+}
+
+bool saved_extended_block(extended_block &found) {
+  unsigned firmware = 0;
+  unsigned long offset = 0, distance = 0;
+  uint64_t q[kBlockWords];
+
+  if (sscanf(read_text_file(EXTENDED_MEMORY_FILE).c_str(), "%x %lx %lx",
+             &firmware, &offset, &distance) != 3 ||
+      firmware != (unsigned)kernel_get_fw_version() || (offset & 7) ||
+      offset >= kDataSpanMax || (distance & 7) || distance >= sizeof(q))
+    return false;
+
+  const uint64_t window =
+      KERNEL_ADDRESS_DATA_BASE + offset + distance - kRefsAt * 8;
+  const unsigned at =
+      read_kernel(window, q, sizeof(q)) == sizeof(q) ? size_index(q) : 0;
+
+  if (!at || (kRefsAt - at) * 8 != distance) {
+    hen_log(WARN,
+            "[Memory] The extended memory size is not at the saved data+%#lx, "
+            "searching for it",
+            offset);
+    return false;
+  }
+
+  found = block_from(window, at);
+  hen_log(INFO,
+          "[Memory] Extended memory size is at the saved data+%#lx "
+          "(references at +%#lx)",
+          offset, distance);
   return true;
 }
 
@@ -141,10 +216,8 @@ bool find_extended_block(extended_block &found) {
   const uint64_t end = kernel_data_end();
   const uint64_t data = KERNEL_ADDRESS_DATA_BASE;
   static uint8_t pages[2 * kPage];
-  const unsigned at = refs_offset() / 8;
-  extended_block loose{};
   bool above = false;
-  int matches = 0, loose_matches = 0, read = 0, skipped = 0;
+  int matches = 0, read = 0, skipped = 0;
 
   hen_log(DEBUG, "[Memory] Searching kernel data+0 to data+%#lx", end - data);
 
@@ -156,24 +229,21 @@ bool find_extended_block(extended_block &found) {
 
     for (unsigned offset = 0; mapped && offset < limit; offset += 8) {
       uint64_t q[kBlockWords];
-      bool anchored = false;
 
       memcpy(q, pages + offset, sizeof(q));
 
-      if (!block_shape(q, at, anchored))
+      const unsigned at = size_index(q);
+
+      if (!at)
         continue;
 
-      if (anchored)
-        hen_log(DEBUG, "[Memory] Candidate at data+%#lx, references at +%#x",
-                va + offset - data, at * 8);
+      const extended_block block = block_from(va + offset, at);
 
-      const extended_block block{va + offset, va + offset + at * 8};
+      hen_log(DEBUG, "[Memory] Candidate at data+%#lx, references at +%#lx",
+              block.size - data, block.refs - block.size);
 
-      if (anchored && !matches++)
+      if (!matches++)
         found = block;
-
-      if (!loose_matches++)
-        loose = block;
     }
 
     memcpy(pages + kPage, pages, kPage);
@@ -183,16 +253,11 @@ bool find_extended_block(extended_block &found) {
   hen_log(DEBUG, "[Memory] Read %d page(s), skipped %d unmapped, in %lld ms",
           read, skipped, (long long)(uptime_ms() - started));
 
-  if (!matches && loose_matches == 1) {
-    matches = 1;
-    found = loose;
-  }
-
   if (matches != 1) {
     hen_log(WARN,
             "[Memory] Kernel data ends at data+%#lx; found %d places that "
             "look like the extended memory size, so it is left alone",
-            end - data, matches ? matches : loose_matches);
+            end - data, matches);
     return false;
   }
 
@@ -201,6 +266,8 @@ bool find_extended_block(extended_block &found) {
           "+%#lx), found in %lld ms",
           found.size - data, found.refs - found.size,
           (long long)(uptime_ms() - started));
+  save_extended_block(found);
+
   return true;
 }
 
@@ -245,14 +312,15 @@ uint32_t read_refs(const extended_block &block) {
 }
 
 std::string launching_title(const extended_block &block,
-                            const std::set<std::string> &before) {
+                            const std::set<std::string> &before,
+                            int64_t wait_ms, uint32_t level) {
   const int64_t since = realtime_us() - kRiseSlackUs;
   const int64_t started = uptime_ms();
-  const int64_t deadline = started + kTitleWaitMs;
+  const int64_t deadline = started + wait_ms;
   int64_t next_scan = 0;
 
-  while (uptime_ms() < deadline) {
-    if (!read_refs(block)) {
+  do {
+    if (read_refs(block) < level) {
       hen_log(DEBUG,
               "[Memory] The app closed after %lld ms, before its title "
               "was found",
@@ -297,7 +365,7 @@ std::string launching_title(const extended_block &block,
     }
 
     usleep(kTitlePollUs);
-  }
+  } while (uptime_ms() < deadline);
 
   return "";
 }
@@ -320,54 +388,167 @@ std::string size_text(uint64_t bytes) {
   return text;
 }
 
-bool read_app_budget(const extended_block &block, app_budget &budget) {
-  const uint64_t pointer = block.size - kAppPointerGap;
-  uint64_t backing = 0, fields[0xb0 / 8];
+bool ps4_type(uint64_t value) {
+  const uint32_t type = (uint32_t)value;
+
+  return !heap_pointer(value) && !direct_pointer(value) && type < 0x100000 &&
+         ((type & 0xffff) == 0xf000 || type == 0xf100);
+}
+
+bool parse_record(uint64_t record, uint64_t backing, unsigned ready,
+                  app_budget &budget) {
+  uint64_t q[kRecordWords] = {};
+  unsigned limit = 0;
 
   budget = {};
 
-  if (kernel_copyout(pointer, &budget.record, sizeof(budget.record)) ||
-      kernel_copyout(pointer - kBackingGap, &backing, sizeof(backing)) ||
-      ((budget.record < kHeapStart || budget.record >= kHeapEnd) &&
-       (budget.record < KERNEL_ADDRESS_DMAP_BASE ||
-        budget.record >= KERNEL_ADDRESS_DMAP_BASE + kDmapSpan)) ||
-      (budget.record & 7) ||
-      kernel_copyout(budget.record, fields, sizeof(fields)))
+  if ((!heap_pointer(record) && !direct_pointer(record)) || (record & 7) ||
+      read_kernel(record, q, sizeof(q)) <= (ready + 3) * 8 || !q[ready] ||
+      (q[ready - 3] & kFlexibleAligned) || q[ready - 3] > kTotalMax)
     return false;
 
-  const uint64_t used = fields[0x40 / 8], limit = fields[0x80 / 8];
+  for (unsigned at = ready + 2; at + 1 < kRecordWords; ++at)
+    if (memory_size(q[at - 1]) && memory_size(q[at]) && q[at] >= backing &&
+        q[at] <= q[at - 1] && q[at + 1] == backing) {
+      if (limit)
+        return false;
 
-  if (backing < kTotalMin || (backing & kAligned) || (limit & kAligned) ||
-      limit > kTotalMax || limit < backing)
+      limit = at;
+    }
+
+  if (!limit)
     return false;
 
-  budget.area = fields[0x38 / 8];
-  budget.room = limit - backing + used;
-  budget.flexible = fields[0xa8 / 8];
+  budget.record = record;
+  budget.area = q[ready - 3];
+  budget.used = q[ready - 2];
+  budget.room = q[limit] - backing;
+
+  for (unsigned at = limit + 3; at + 1 < kRecordWords; ++at) {
+    budget.ps4 |= ps4_type(q[at]);
+
+    if (!budget.flexible_field && q[at] >= kFlexibleMin &&
+        !(q[at] & kFlexibleAligned) && q[at - 2] < kTotalMin &&
+        q[at - 1] < kTotalMin && q[at + 1] < kTotalMin &&
+        q[at - 1] >= q[at] + q[at + 1]) {
+      budget.flexible = q[at];
+      budget.flexible_field = record + at * 8;
+    }
+  }
+
   return true;
 }
 
-uint64_t add_memory(const extended_block &block, const std::string &tid) {
+bool find_app_slot(const extended_block &block, app_slot &slot) {
+  static uint64_t area[2 * kRecordReach / 8];
+  const uint64_t start = std::max((block.size & ~(kPage - 1)) - kRecordReach,
+                                  (uint64_t)KERNEL_ADDRESS_DATA_BASE);
+  uint64_t record = 0;
+
+  for (uint64_t at = 0; at < sizeof(area); at += kPage)
+    if (!read_kernel_page(start + at, (uint8_t *)area + at))
+      memset((uint8_t *)area + at, 0, kPage);
+
+  for (unsigned at = kRecordGap; at < std::size(area); ++at) {
+    const uint64_t pointer = area[at];
+    uint64_t q[kRecordWords] = {};
+    unsigned gap = 1, ready = 0;
+    app_budget budget;
+
+    if ((!heap_pointer(pointer) && !direct_pointer(pointer)) || (pointer & 7) ||
+        pointer == record)
+      continue;
+
+    while (gap <= kRecordGap && !memory_size(area[at - gap]))
+      ++gap;
+
+    if (gap > kRecordGap)
+      continue;
+
+    read_kernel(pointer, q, sizeof(q));
+
+    for (unsigned word = 3; word < kRecordWords; ++word) {
+      if (memory_size(q[word - 1]) && memory_size(q[word]))
+        break;
+
+      if (q[word] == kReadyMark)
+        ready = word;
+    }
+
+    if (!ready || !parse_record(pointer, area[at - gap], ready, budget))
+      continue;
+
+    if (record) {
+      hen_log(WARN, "[Memory] Two places look like the open game's memory "
+                    "record, so neither is used");
+      return false;
+    }
+
+    record = pointer;
+    slot = {start + (at - gap) * 8, start + at * 8, ready};
+  }
+
+  if (record)
+    hen_log(DEBUG,
+            "[Memory] The game's memory record is listed at data+%#lx, its "
+            "base at data+%#lx",
+            slot.pointer - KERNEL_ADDRESS_DATA_BASE,
+            slot.backing - KERNEL_ADDRESS_DATA_BASE);
+
+  return record;
+}
+
+bool read_app_budget(const extended_block &block, app_budget &budget) {
+  static app_slot slot{};
+  uint64_t backing = 0, record = 0;
+
+  budget = {};
+
+  if (!slot.pointer && !find_app_slot(block, slot)) {
+    slot = {};
+    return false;
+  }
+
+  return !kernel_copyout(slot.backing, &backing, sizeof(backing)) &&
+         !kernel_copyout(slot.pointer, &record, sizeof(record)) &&
+         memory_size(backing) &&
+         parse_record(record, backing, slot.ready, budget);
+}
+
+uint64_t add_memory(const extended_block &block, const std::string &tid,
+                    uint32_t level) {
   uint64_t size = UINT64_MAX;
   const uint64_t wanted = wanted_extra();
+  const char *name = tid.empty() ? "A PS4 game" : tid.c_str();
   app_budget budget{};
 
-  if (read_refs(block) != 1 ||
+  if (read_refs(block) != level ||
       kernel_copyout(block.size, &size, sizeof(size)) || size) {
     hen_log(WARN,
             "[Memory] %s: left alone, another app is starting or the size is "
             "already %#lx",
-            tid.c_str(), size);
+            name, size);
     return 0;
   }
 
   uint64_t extra = std::min(wanted, kSafeExtra), shifted = 0;
+  const bool unset =
+      read_app_budget(block, budget) && !budget.area && budget.flexible;
 
-  if (read_app_budget(block, budget) && !budget.area) {
+  if (level > 1 && (!unset || !budget.ps4)) {
+    hen_log(WARN,
+            "[Memory] %s: left alone, another app is open and the game's "
+            "memory is already set",
+            name);
+    return 0;
+  }
+
+  if (unset) {
     const auto known = stock_areas.find(tid);
     const uint64_t stock =
-        (known != stock_areas.end() ? known->second : kGuessBase) +
-        budget.flexible;
+        kLateCarve + (known != stock_areas.end()
+                          ? known->second
+                          : kGuessBase + budget.flexible - budget.used);
     const uint64_t room =
         budget.room > stock ? (budget.room - stock) & ~kAligned : 0;
 
@@ -375,7 +556,7 @@ uint64_t add_memory(const extended_block &block, const std::string &tid) {
     hen_log(DEBUG,
             "[Memory] %s: %llu MiB of room, stock %llu MiB (%s), %llu MiB "
             "free above it",
-            tid.c_str(), (unsigned long long)(budget.room >> 20),
+            name, (unsigned long long)(budget.room >> 20),
             (unsigned long long)(stock >> 20),
             known != stock_areas.end() ? "measured" : "estimated",
             (unsigned long long)(room >> 20));
@@ -383,11 +564,10 @@ uint64_t add_memory(const extended_block &block, const std::string &tid) {
     const uint64_t flexible = budget.flexible + kFlexibleShift;
     uint64_t check = 0;
 
-    if (extra > kFlexibleShift && budget.flexible &&
-        !(budget.flexible & kFlexibleAligned)) {
-      if (!kernel_copyin(&flexible, budget.record + kFlexibleField,
+    if (extra > kFlexibleShift) {
+      if (!kernel_copyin(&flexible, budget.flexible_field,
                          sizeof(flexible)) &&
-          !kernel_copyout(budget.record + kFlexibleField, &check,
+          !kernel_copyout(budget.flexible_field, &check,
                           sizeof(check)) &&
           check == flexible) {
         shifted = kFlexibleShift;
@@ -395,42 +575,63 @@ uint64_t add_memory(const extended_block &block, const std::string &tid) {
         hen_log(INFO,
                 "[Memory] %s: flexible memory size raised from %llu to %llu "
                 "MiB",
-                tid.c_str(), (unsigned long long)(budget.flexible >> 20),
+                name, (unsigned long long)(budget.flexible >> 20),
                 (unsigned long long)(flexible >> 20));
       } else {
-        kernel_copyin(&budget.flexible, budget.record + kFlexibleField,
+        kernel_copyin(&budget.flexible, budget.flexible_field,
                       sizeof(budget.flexible));
         hen_log(WARN, "[Memory] %s: could not raise the flexible memory size",
-                tid.c_str());
+                name);
       }
     }
   } else {
-    hen_log(WARN,
-            "[Memory] %s: the game's memory record was not found, so it gets "
-            "at most %s",
-            tid.c_str(), size_text(kSafeExtra).c_str());
+    hen_log(WARN, "[Memory] %s: %s, so it gets at most %s", name,
+            budget.area ? "the kernel already set the game's memory"
+                        : "the game's memory record was not found",
+            size_text(kSafeExtra).c_str());
   }
 
   if (!extra) {
-    hen_log(WARN, "[Memory] %s: no room for extra memory", tid.c_str());
+    hen_log(WARN, "[Memory] %s: no room for extra memory", name);
     return 0;
   }
 
   if (kernel_copyin(&extra, block.size, sizeof(extra)) ||
       kernel_copyout(block.size, &size, sizeof(size)) || size != extra) {
     if (shifted)
-      kernel_copyin(&budget.flexible, budget.record + kFlexibleField,
+      kernel_copyin(&budget.flexible, budget.flexible_field,
                     sizeof(budget.flexible));
 
     hen_log(ERROR, "[Memory] %s: could not raise the extended memory size",
-            tid.c_str());
+            name);
     return 0;
   }
 
+  raised_size = extra;
   hen_log(INFO, "[Memory] %s: added %llu MiB of direct memory (%s)",
-          tid.c_str(), (unsigned long long)(extra >> 20),
+          name, (unsigned long long)(extra >> 20),
           size_text(extra).c_str());
   return extra + shifted;
+}
+
+void clear_memory(const extended_block &block, const std::string &tid) {
+  const uint64_t raised = std::exchange(raised_size, 0), none = 0;
+  uint64_t size = 0;
+
+  if (!raised || !read_refs(block) ||
+      kernel_copyout(block.size, &size, sizeof(size)) || size != raised)
+    return;
+
+  if (kernel_copyin(&none, block.size, sizeof(none)) ||
+      kernel_copyout(block.size, &size, sizeof(size)) || size)
+    hen_log(ERROR,
+            "[Memory] %s closed, but its extra memory could not be taken back",
+            tid.c_str());
+  else
+    hen_log(DEBUG,
+            "[Memory] %s closed while another app is open, so its extra "
+            "memory was taken back",
+            tid.c_str());
 }
 
 void learn_stock_area(const extended_block &block, const std::string &tid,
@@ -441,6 +642,13 @@ void learn_stock_area(const extended_block &block, const std::string &tid,
     return;
 
   const uint64_t stock = budget.area - extra;
+
+  if (stock < kSmallestStock) {
+    hen_log(WARN,
+            "[Memory] %s: the extra memory came too late, the game has %s",
+            tid.c_str(), size_text(budget.area).c_str());
+    return;
+  }
 
   if (stock_areas[tid] != stock)
     hen_log(DEBUG, "[Memory] %s: stock memory area is %llu MiB", tid.c_str(),
@@ -507,7 +715,7 @@ int game_pid(const std::string &tid, int skip) {
 }
 
 bool flexible_slot(const uint64_t *q, uint64_t configured, uint64_t most) {
-  return q[0] == q[2] && q[2] >= kFlexibleMin && q[2] < configured &&
+  return q[0] == q[2] && q[2] >= kFlexibleMin && q[2] <= configured &&
          !(q[2] & kFlexibleAligned) && q[3] <= q[2] && q[1] <= q[0] &&
          q[2] - q[3] <= most + kFlexibleSlack;
 }
@@ -574,17 +782,86 @@ uint64_t find_flexible_slot(flexible_mib &mib, int pid, uint64_t configured,
 }
 
 struct busy_scope {
-  busy_scope() { flexible_busy = true; }
-  ~busy_scope() { flexible_busy = false; }
+  std::atomic<bool> &flag;
+
+  explicit busy_scope(std::atomic<bool> &set) : flag(set) { flag = true; }
+  ~busy_scope() { flag = false; }
 };
 
-void settle_after_create(const extended_block &block, int64_t rose) {
-  while (uptime_ms() - rose < kCreateSettleMs && read_refs(block))
-    usleep(kPollUs);
+bool wait_created(const extended_block &block, app_budget &budget,
+                  uint32_t level) {
+  const int64_t started = uptime_ms();
+
+  while (uptime_ms() - started < kCreateWaitMs && read_refs(block) >= level) {
+    if (read_app_budget(block, budget)) {
+      usleep(kCreateSettleUs);
+      return read_app_budget(block, budget);
+    }
+
+    usleep(kTitlePollUs);
+  }
+
+  return false;
+}
+
+void log_open_game(const extended_block &block) {
+  app_budget budget{};
+  uint64_t size = 0;
+
+  if (!read_app_budget(block, budget) || !budget.ps4 ||
+      kernel_copyout(block.size, &size, sizeof(size)))
+    return;
+
+  if (size)
+    hen_log(DEBUG,
+            "[Memory] A PS4 game is already open with %s of extra direct "
+            "memory",
+            size_text(size).c_str());
+  else
+    hen_log(WARN,
+            "[Memory] A PS4 game was opened before extra memory was ready, so "
+            "it has none; close it and open it again");
+}
+
+uint64_t raise_at_launch(const extended_block &block,
+                         const std::set<std::string> &before,
+                         std::string &tid, uint32_t level) {
+  app_budget budget{};
+  const bool created = wait_created(block, budget, level) && budget.ps4 &&
+                       (level == 1 || !budget.area);
+
+  if (!created && level > 1) {
+    hen_log(DEBUG,
+            "[Memory] The app next to another open app is not a new PS4 game, "
+            "left alone");
+    return 0;
+  }
+
+  if (!created)
+    hen_log(DEBUG, "[Memory] The app is not marked as a PS4 game, checking its "
+                   "title");
+
+  tid = launching_title(block, before, created ? 0 : kTitleWaitMs, level);
+
+  const uint64_t extra =
+      tid.starts_with("CUSA") || (created && tid.empty() && read_refs(block))
+          ? add_memory(block, tid, level)
+          : 0;
+
+  if (tid.empty() && created)
+    tid = launching_title(block, before, kTitleWaitMs, level);
+
+  if (tid.empty())
+    hen_log(WARN,
+            "[Memory] An app started but its title was not found in time");
+  else if (!tid.starts_with("CUSA"))
+    hen_log(DEBUG, "[Memory] %s is not a PS4 game, left alone", tid.c_str());
+
+  return extra;
 }
 
 int add_flexible(const extended_block &block, const std::string &tid,
-                 int skip) {
+                 int skip, uint32_t level) {
   flexible_mib mib;
   int pid = -1;
 
@@ -594,9 +871,12 @@ int add_flexible(const extended_block &block, const std::string &tid,
   const int64_t started = uptime_ms();
   uint64_t configured = 0, avail = 0;
 
-  while (uptime_ms() - started < kFlexibleWaitMs && read_refs(block)) {
+  while (uptime_ms() - started < kFlexibleWaitMs &&
+         read_refs(block) >= level) {
     if (pid < 0)
       pid = game_pid(tid, skip);
+    else if (kill(pid, 0))
+      return pid;
 
     if (pid >= 0 && flexible_read(mib.size, mib.length, pid, configured) &&
         flexible_read(mib.avail, mib.length, pid, avail) && configured &&
@@ -606,13 +886,16 @@ int add_flexible(const extended_block &block, const std::string &tid,
     usleep(kFlexiblePollUs);
   }
 
+  if (read_refs(block) < level)
+    return pid;
+
   if (!configured || avail >= configured) {
     hen_log(WARN, "[Memory] %s: its flexible memory was not set in time",
             tid.c_str());
     return pid;
   }
 
-  busy_scope busy;
+  busy_scope busy(flexible_busy);
   const uint64_t limit_va = find_flexible_slot(mib, pid, configured, avail);
   uint64_t q[4], before = 0, after = 0;
 
@@ -622,6 +905,13 @@ int add_flexible(const extended_block &block, const std::string &tid,
     return pid;
 
   const uint64_t extra = configured - q[2];
+
+  if (!extra) {
+    hen_log(DEBUG, "[Memory] %s: already has all %llu MiB of its flexible memory",
+            tid.c_str(), (unsigned long long)(configured >> 20));
+    return pid;
+  }
+
   const uint64_t old_limit = q[2];
   const uint64_t new_limit = old_limit + extra;
 
@@ -653,10 +943,11 @@ int add_flexible(const extended_block &block, const std::string &tid,
 void wait_game_flexible(pid_t pid) {
   const int64_t started = uptime_ms();
 
-  if (!flexible_busy)
+  if (!memory_pending)
     return;
 
-  while (flexible_busy && uptime_ms() - started < kFlexibleHoldMs)
+  while (memory_pending && uptime_ms() - started <
+                               (flexible_busy ? kFlexibleHoldMs : kPendingHoldMs))
     usleep(kPollUs);
 
   hen_log(DEBUG,
@@ -672,7 +963,7 @@ void *game_memory_thread(void *) {
   std::set<std::string> idle;
   std::string game;
   int game_process = -1;
-  int64_t next_restart_check = 0;
+  int64_t closing = 0;
 
   while (true) {
     if (!wanted_extra()) {
@@ -683,11 +974,14 @@ void *game_memory_thread(void *) {
 
     if (!searched) {
       searched = true;
-      found = find_extended_block(block);
+      found = saved_extended_block(block) || find_extended_block(block);
     }
 
     if (!found)
       return nullptr;
+
+    if (last)
+      idle = game_sandboxes();
 
     const int64_t recheck = uptime_ms() + kIdlePollUs / 1000;
 
@@ -706,6 +1000,8 @@ void *game_memory_thread(void *) {
 
       if (refs != last && last != UINT32_MAX)
         hen_log(DEBUG, "[Memory] References went from %u to %u", last, refs);
+      else if (refs && last == UINT32_MAX)
+        log_open_game(block);
 
       if (!refs && last && last != UINT32_MAX) {
         uint64_t size = 0;
@@ -719,46 +1015,54 @@ void *game_memory_thread(void *) {
                   "closed, so it is not the extended memory size; extra "
                   "memory is off until reboot",
                   block.size - KERNEL_ADDRESS_DATA_BASE, size);
+          remove(EXTENDED_MEMORY_FILE);
           return nullptr;
         }
       }
 
-      if (refs && last && last != UINT32_MAX && game_process >= 0 &&
-          uptime_ms() >= next_restart_check) {
-        next_restart_check = uptime_ms() + kRestartCheckMs;
+      if (refs && last != UINT32_MAX && refs < last && !game.empty())
+        closing = uptime_ms() + kCloseWaitMs;
 
-        if (kill(game_process, 0)) {
-          hen_log(DEBUG, "[Memory] %s restarted itself (PID %d ended)",
-                  game.c_str(), game_process);
-          game_process = add_flexible(block, game, game_process);
-        }
+      if (closing && (game_process < 0 || kill(game_process, 0)) &&
+          game_pid(game, -1) < 0) {
+        clear_memory(block, game);
+        game.clear();
+        game_process = -1;
+        closing = 0;
+      } else if (uptime_ms() > closing) {
+        closing = 0;
+      }
+
+      if (refs && last && last != UINT32_MAX && !closing && game_process >= 0 &&
+          kill(game_process, 0)) {
+        busy_scope pending(memory_pending);
+
+        hen_log(DEBUG, "[Memory] %s: PID %d ended while the app is open",
+                game.c_str(), game_process);
+        game_process = add_flexible(block, game, game_process, refs);
+
+        if (game_process < 0)
+          closing = uptime_ms() + kCloseWaitMs;
       }
 
       if (!refs) {
         idle = game_sandboxes();
         game_process = -1;
-      } else if (!last) {
-        const int64_t rose = uptime_ms();
-        const std::string tid = launching_title(block, idle);
+        raised_size = 0;
+        closing = 0;
+      } else if (last != UINT32_MAX && refs > last) {
+        busy_scope pending(memory_pending);
+        std::string tid;
+        const uint64_t extra = raise_at_launch(block, idle, tid, refs);
 
         if (tid.starts_with("CUSA")) {
-          settle_after_create(block, rose);
-
-          const uint64_t extra = add_memory(block, tid);
-
           game = tid;
-          game_process = add_flexible(block, tid, -1);
+          closing = 0;
+          game_process = add_flexible(block, tid, -1, refs);
 
           if (extra)
             learn_stock_area(block, tid, extra);
-          next_restart_check = uptime_ms() + kRestartCheckMs;
-        } else if (tid.empty())
-          hen_log(WARN,
-                  "[Memory] An app started but its title was not found in "
-                  "time");
-        else
-          hen_log(DEBUG, "[Memory] %s is not a PS4 game, left alone",
-                  tid.c_str());
+        }
       }
 
       last = refs;

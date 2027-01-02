@@ -23,10 +23,18 @@ along with this program; see the file COPYING. If not, see
 #include "system.h"
 #include "system_includes.h"
 
+#include <string_view>
+#include <sys/syscall.h>
+
 #ifdef __PROSPERO__
 
 extern "C" const uint8_t hfr_stub[], hfr_stub_regbuf[], hfr_stub_end[];
-extern "C" const uint8_t resolution_stub[], resolution_stub_end[];
+extern "C" const uint32_t hfr_stub_refs[], hfr_stub_refs_end[];
+extern "C" const uint8_t hfr_flag_stub[], hfr_flag_info[], hfr_flag_call[],
+    hfr_flag_next[], hfr_flag_field[], hfr_flag_bits[], pro_flag_titles[],
+    pro_flag_next[], pro_flag_field[], hfr_flag_stub_end[];
+extern "C" const uint8_t uhd_stub[], uhd_open[], uhd_allow[], qhd_stub[],
+    qhd_allow[], qhd_update[], qhd_register[], uhd_stub_end[];
 
 asm(R"(
   .pushsection .rodata
@@ -38,10 +46,15 @@ asm(R"(
   .hidden hfr_stub_regbuf
   .globl hfr_stub_end
   .hidden hfr_stub_end
+  .globl hfr_stub_refs
+  .hidden hfr_stub_refs
+  .globl hfr_stub_refs_end
+  .hidden hfr_stub_refs_end
 hfr_stub:
 .Lhfr:
   push rbx
   call qword ptr [rip + .Lhfr + 0x4000]
+.Lhfr_ref0:
   mov ebx, eax
   test eax, eax
   jle 1f
@@ -64,19 +77,20 @@ hfr_stub_regbuf:
   pop rsi
   pop rdi
   jmp qword ptr [rip + .Lhfr + 0x4008]
+.Lhfr_ref1:
 .Lhfr_set:
-  mov al, 1
-  xchg byte ptr [rip + .Lhfr + 0x4021], al
-  test al, al
-  jnz 6f
   push rbx
   mov ebx, edi
+  mov byte ptr [rip + .Lhfr + 0x4021], 1
+.Lhfr_ref2:
   mov esi, 15
   xor edx, edx
   xor ecx, ecx
   xor r8d, r8d
   call qword ptr [rip + .Lhfr + 0x4010]
+.Lhfr_ref3:
   mov dword ptr [rip + .Lhfr + 0x4024], eax
+.Lhfr_ref4:
   test eax, eax
   jle 3f
   mov edi, ebx
@@ -85,7 +99,9 @@ hfr_stub_regbuf:
   xor ecx, ecx
   xor r8d, r8d
   call qword ptr [rip + .Lhfr + 0x4018]
+.Lhfr_ref5:
   mov dword ptr [rip + .Lhfr + 0x4028], eax
+.Lhfr_ref6:
   mov ecx, 1
   test eax, eax
   jz 4f
@@ -95,13 +111,26 @@ hfr_stub_regbuf:
   mov ecx, 2
 4:
   cmp byte ptr [rip + .Lhfr + 0x4020], 0
+.Lhfr_ref7:
   jne 5f
   mov byte ptr [rip + .Lhfr + 0x4020], cl
+.Lhfr_ref8:
 5:
   pop rbx
-6:
   ret
 hfr_stub_end:
+  .p2align 2
+hfr_stub_refs:
+  .long .Lhfr_ref0 - 4 - .Lhfr
+  .long .Lhfr_ref1 - 4 - .Lhfr
+  .long .Lhfr_ref2 - 5 - .Lhfr
+  .long .Lhfr_ref3 - 4 - .Lhfr
+  .long .Lhfr_ref4 - 4 - .Lhfr
+  .long .Lhfr_ref5 - 4 - .Lhfr
+  .long .Lhfr_ref6 - 4 - .Lhfr
+  .long .Lhfr_ref7 - 5 - .Lhfr
+  .long .Lhfr_ref8 - 4 - .Lhfr
+hfr_stub_refs_end:
   .att_syntax prefix
   .popsection
 )");
@@ -110,20 +139,168 @@ asm(R"(
   .pushsection .rodata
   .intel_syntax noprefix
   .p2align 4
-  .globl resolution_stub
-  .hidden resolution_stub
-  .globl resolution_stub_end
-  .hidden resolution_stub_end
-resolution_stub:
-.Lres:
-  mov rax, qword ptr [rsp]
-  cmp rax, qword ptr [rip + .Lres + 0x100]
-  jne 1f
-  mov eax, 1
-  ret
+  .globl hfr_flag_stub
+  .hidden hfr_flag_stub
+  .globl hfr_flag_info
+  .hidden hfr_flag_info
+  .globl hfr_flag_call
+  .hidden hfr_flag_call
+  .globl hfr_flag_next
+  .hidden hfr_flag_next
+  .globl hfr_flag_field
+  .hidden hfr_flag_field
+  .globl hfr_flag_bits
+  .hidden hfr_flag_bits
+  .globl pro_flag_titles
+  .hidden pro_flag_titles
+  .globl pro_flag_next
+  .hidden pro_flag_next
+  .globl pro_flag_field
+  .hidden pro_flag_field
+  .globl hfr_flag_stub_end
+  .hidden hfr_flag_stub_end
+hfr_flag_stub:
+  push rdi
+hfr_flag_info:
+  push rdx
+  push rax
+hfr_flag_call:
+  .byte 0xe8
+  .long 0
+  jmp 2f
+hfr_flag_next:
+  .rept 2
+  push rdi
+  push rdx
+  push rax
+  .byte 0xe8
+  .long 0
+  jmp 2f
+  .endr
+2:
+  pop rcx
+  pop rcx
+  pop rdx
+  test eax, eax
+  js 3f
+  test rcx, rcx
+  je 3f
 1:
-  jmp qword ptr [rip + .Lres + 0x108]
-resolution_stub_end:
+  cmp byte ptr [rdx], 0
+  je 3f
+  cmp word ptr [rdx], 0x4153
+  lea rdx, [rdx + 1]
+  jne 1b
+  .byte 0x81, 0x89
+hfr_flag_field:
+  .long 0
+hfr_flag_bits:
+  .long 0
+  cmp byte ptr [rdx - 2], 0x55
+  jne 3f
+  movzx esi, byte ptr [rdx + 5]
+  shl esi, 4
+  xor esi, dword ptr [rdx + 1]
+pro_flag_titles:
+  .byte 0x81, 0xfe
+  .long 0
+  je 4f
+pro_flag_next:
+  .rept 15
+  .byte 0x81, 0xfe
+  .long 0
+  je 4f
+  .endr
+3:
+  ret
+4:
+  .byte 0x81, 0x89
+pro_flag_field:
+  .long 0
+  .long 0x800000
+  ret
+  .org hfr_flag_stub + 240, 0
+hfr_flag_stub_end:
+  .att_syntax prefix
+  .popsection
+)");
+
+asm(R"(
+  .pushsection .rodata
+  .intel_syntax noprefix
+  .p2align 4
+  .globl uhd_stub
+  .hidden uhd_stub
+  .globl uhd_open
+  .hidden uhd_open
+  .globl uhd_allow
+  .hidden uhd_allow
+  .globl qhd_stub
+  .hidden qhd_stub
+  .globl qhd_allow
+  .hidden qhd_allow
+  .globl qhd_update
+  .hidden qhd_update
+  .globl qhd_register
+  .hidden qhd_register
+  .globl uhd_stub_end
+  .hidden uhd_stub_end
+uhd_stub:
+  push rbx
+  .byte 0x48, 0xb8
+uhd_open:
+  .quad 0
+  call rax
+  mov ebx, eax
+  test eax, eax
+  jle 1f
+  mov edi, eax
+  .byte 0x48, 0xb8
+uhd_allow:
+  .quad 0
+  call rax
+1:
+  mov eax, ebx
+  pop rbx
+  ret
+  .p2align 4
+qhd_stub:
+  test r8, r8
+  je 2f
+  cmp dword ptr [r8 + 12], 2560
+  jne 2f
+  cmp dword ptr [r8 + 16], 1440
+  jne 2f
+  push rdi
+  push rsi
+  push rdx
+  push rcx
+  push r8
+  .byte 0x48, 0xb8
+qhd_allow:
+  .quad 0
+  call rax
+  test eax, eax
+  jne 1f
+  mov edi, dword ptr [rsp + 32]
+  xor esi, esi
+  mov edx, 0x800
+  .byte 0x48, 0xb8
+qhd_update:
+  .quad 0
+  call rax
+1:
+  pop r8
+  pop rcx
+  pop rdx
+  pop rsi
+  pop rdi
+2:
+  .byte 0x48, 0xb8
+qhd_register:
+  .quad 0
+  jmp rax
+uhd_stub_end:
   .att_syntax prefix
   .popsection
 )");
@@ -134,9 +311,23 @@ constexpr size_t kHfrPage = 0x4000;
 constexpr int kHfrDataCount = 4;
 constexpr int kHfrWatchSteps = 240;
 constexpr useconds_t kHfrWatchUs = 500000;
-constexpr uint32_t kResolutionFirmware = 0x403;
-constexpr uint64_t kResolutionRead = 0x2d0;
-constexpr size_t kResolutionValues = 0x100;
+constexpr size_t kScanChunk = 0x40000;
+constexpr size_t kCallSize = 5;
+constexpr size_t kLeaSize = 7;
+constexpr size_t kFunctionReach = 0x2000;
+constexpr size_t kAfterLea = 0x80;
+constexpr uint8_t kPushRcx = 0x51;
+constexpr size_t kArgumentReach = 96;
+constexpr uint64_t kFlagMagic = 0x0331524648584e00;
+constexpr uint32_t kHfrBits = 0x40040;
+constexpr uint32_t kProFieldGap = 8;
+constexpr size_t kProTitles = 16;
+constexpr size_t kCompareOpcode = 2;
+constexpr size_t kFlagCalls = 3;
+constexpr size_t kFlagCallReach = 0x400;
+constexpr int kFlagAttempts = 3;
+constexpr char kShellCorePath[] = "/system/vsh/SceShellCore.elf";
+constexpr char kAttributeName[] = "\0ATTRIBUTE3";
 
 struct hfr_data {
   uint64_t functions[kHfrDataCount];
@@ -149,7 +340,8 @@ struct hfr_data {
 static_assert(offsetof(hfr_data, result) == 0x20 &&
                   offsetof(hfr_data, attempted) == 0x21 &&
                   offsetof(hfr_data, supported) == 0x24 &&
-                  offsetof(hfr_data, configured) == 0x28,
+                  offsetof(hfr_data, configured) == 0x28 &&
+                  sizeof(hfr_data) == kHfrDataRoom,
               "offsets used by the stub");
 
 struct hfr_watch {
@@ -181,9 +373,10 @@ void report_120hz(const hfr_data &data, const char *tid) {
   }
 }
 
+} // namespace
+
 void import_slots(pid_t pid, uint32_t skip, const char *const (&names)[2],
-                  std::vector<uintptr_t> (&slots)[2],
-                  uint32_t only = UINT32_MAX) {
+                  std::vector<uintptr_t> (&slots)[2], const char *folder) {
   char nids[2][12] = {};
 
   for (int i = 0; i < 2; ++i)
@@ -194,11 +387,10 @@ void import_slots(pid_t pid, uint32_t skip, const char *const (&names)[2],
     dynlib_dynsec_t dynsec{};
     char path[256] = {};
 
-    if (handle == skip || (only != UINT32_MAX && handle != only) ||
-        kernel_dynlib_obj(pid, handle, &module) ||
+    if (handle == skip || kernel_dynlib_obj(pid, handle, &module) ||
         !module.mapbase || !module.dynsec ||
         kernel_dynlib_path(pid, handle, path, sizeof(path)) ||
-        (only == UINT32_MAX && strstr(path, "/system")) ||
+        strstr(path, "/system") || strncmp(path, folder, strlen(folder)) ||
         kernel_copyout(module.dynsec, &dynsec, sizeof(dynsec)) < 0)
       continue;
 
@@ -238,6 +430,8 @@ void import_slots(pid_t pid, uint32_t skip, const char *const (&names)[2],
     }
   }
 }
+
+namespace {
 
 void *watch_120hz(void *arg) {
   std::unique_ptr<hfr_watch> watch(static_cast<hfr_watch *>(arg));
@@ -290,7 +484,14 @@ void *watch_120hz(void *arg) {
   return nullptr;
 }
 
-bool write_slot(pid_t pid, uintptr_t slot, uint64_t value) {
+bool write_slot(pid_t pid, uintptr_t slot, uint64_t value, bool attached) {
+  uint64_t written = 0;
+
+  if (!attached)
+    return !kernel_proc_copyin(pid, &value, slot, sizeof(value)) &&
+           !kernel_proc_copyout(pid, slot, &written, sizeof(written)) &&
+           written == value;
+
   if (!pt_copyin(pid, &value, slot, sizeof(value)))
     return true;
 
@@ -300,13 +501,667 @@ bool write_slot(pid_t pid, uintptr_t slot, uint64_t value) {
   return !pt_copyin(pid, &value, slot, sizeof(value));
 }
 
+uintptr_t map_pages(pid_t pid, const std::vector<uint8_t> &page) {
+  const intptr_t stub = pt_mmap(pid, 0, page.size(), PROT_READ | PROT_WRITE,
+                                MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+
+  if (stub == -1 || !stub)
+    return 0;
+
+  if (!pt_copyin(pid, page.data(), stub, page.size()) &&
+      !pt_mprotect(pid, stub, kHfrPage, PROT_READ) &&
+      !kernel_mprotect(pid, stub, kHfrPage, PROT_READ | PROT_EXEC))
+    return (uintptr_t)stub;
+
+  pt_munmap(pid, stub, page.size());
+
+  return 0;
+}
+
+uintptr_t map_hook(pid_t pid, const hfr_data &data) {
+  std::vector<uint8_t> page(2 * kHfrPage, 0);
+
+  memcpy(page.data(), hfr_stub, (size_t)(hfr_stub_end - hfr_stub));
+  memcpy(page.data() + kHfrPage, &data, sizeof(data));
+
+  return map_pages(pid, page);
+}
+
+bool place_hook(pid_t pid, const hfr_data &data, uintptr_t code,
+                uintptr_t address) {
+  std::vector<uint8_t> bytes(hfr_stub, hfr_stub_end);
+  const int64_t shift = (int64_t)address - (int64_t)(code + kHfrPage);
+
+  if (bytes.size() > kHfrCodeRoom)
+    return false;
+
+  for (const uint32_t *ref = hfr_stub_refs; ref < hfr_stub_refs_end; ++ref) {
+    int32_t distance = 0;
+
+    memcpy(&distance, &bytes[*ref], sizeof(distance));
+
+    const int64_t moved = distance + shift;
+
+    if (moved != (int32_t)moved)
+      return false;
+
+    distance = (int32_t)moved;
+    memcpy(&bytes[*ref], &distance, sizeof(distance));
+  }
+
+  std::vector<uint8_t> written(bytes.size());
+
+  return !kernel_proc_copyin(pid, &data, address, sizeof(data)) &&
+         !kernel_proc_copyin(pid, bytes.data(), code, bytes.size()) &&
+         !kernel_proc_copyout(pid, code, written.data(), written.size()) &&
+         written == bytes;
+}
+
+struct flag_block {
+  uint8_t code[240];
+  uint64_t magic;
+  uint32_t sites[kFlagCalls];
+  uint32_t reserved;
+};
+
+static_assert(sizeof(flag_block) == 0x108, "fits the end of the last code page");
+
+struct launch_flags {
+  bool hfr = false;
+  std::vector<std::string> pro;
+
+  bool operator==(const launch_flags &) const = default;
+};
+
+struct call_patch {
+  uintptr_t site;
+  uintptr_t from;
+  uintptr_t to;
+};
+
+struct shellcore_image {
+  pid_t pid = -1;
+  uintptr_t base = 0;
+  size_t text_start = 0, text_end = 0;
+  std::vector<Elf64_Phdr> data;
+
+  uintptr_t block() const {
+    return base + ((text_end + kHfrPage - 1) & ~(kHfrPage - 1)) - sizeof(flag_block);
+  }
+};
+
+struct app_info_function {
+  size_t start = 0;
+  uint32_t field = 0;
+  std::vector<size_t> callers;
+  bool four_arguments = false;
+};
+
+int32_t relative(const uint8_t *bytes) {
+  int32_t value = 0;
+
+  memcpy(&value, bytes, sizeof(value));
+
+  return value;
+}
+
+template <typename F>
+bool scan(const shellcore_image &image, size_t start, size_t end, size_t extra,
+          F &&visit) {
+  std::vector<uint8_t> bytes(kScanChunk + extra);
+
+  for (size_t at = start; at < end; at += kScanChunk) {
+    const size_t length = std::min(bytes.size(), end - at);
+
+    if (kernel_proc_copyout(image.pid, image.base + at, bytes.data(), length))
+      return false;
+
+    visit(bytes.data(), at, std::min(kScanChunk, length), length);
+  }
+
+  return true;
+}
+
+bool open_shellcore(shellcore_image &image) {
+  dynlib_obj_t module{};
+  char path[PATH_MAX] = {};
+  std::vector<Elf64_Phdr> phdrs;
+
+  image.pid = find_proc_by_name("SceShellCore");
+
+  if (image.pid <= 0 || kernel_dynlib_obj(image.pid, 0, &module) ||
+      !module.mapbase ||
+      (!self_program_headers(kShellCorePath, phdrs) &&
+       (kernel_dynlib_path(image.pid, 0, path, sizeof(path)) ||
+        !self_program_headers(path, phdrs))))
+    return false;
+
+  image.base = module.mapbase;
+
+  for (const Elf64_Phdr &segment : phdrs) {
+    if (segment.p_type == PT_LOAD && (segment.p_flags & PF_X)) {
+      image.text_start = segment.p_vaddr;
+      image.text_end = segment.p_vaddr + segment.p_memsz;
+    } else if (segment.p_type == PT_LOAD && segment.p_filesz)
+      image.data.push_back(segment);
+  }
+
+  return image.text_end > image.text_start && !image.data.empty();
+}
+
+std::vector<size_t> attribute_names(const shellcore_image &image) {
+  std::vector<size_t> found;
+
+  for (const Elf64_Phdr &segment : image.data)
+    scan(image, segment.p_vaddr, segment.p_vaddr + segment.p_filesz,
+         sizeof(kAttributeName),
+         [&](const uint8_t *bytes, size_t at, size_t fresh, size_t length) {
+           const std::string_view text((const char *)bytes, length);
+           const std::string_view name(kAttributeName, sizeof(kAttributeName));
+
+           for (size_t i = text.find(name); i < fresh;
+                i = text.find(name, i + 1))
+             found.push_back(at + i + 1);
+         });
+
+  return found;
+}
+
+bool contains(const uint8_t *bytes, size_t length, uint8_t first,
+              uint8_t second) {
+  for (size_t i = 0; i + 1 < length; ++i)
+    if (bytes[i] == first && bytes[i + 1] == second)
+      return true;
+
+  return false;
+}
+
+uint32_t stored_field(const uint8_t *bytes, size_t length) {
+  for (size_t i = 0; i + 8 <= length; ++i) {
+    if (bytes[i] != 0x89)
+      continue;
+
+    const uint8_t mode = bytes[i + 1];
+
+    if (mode == 0x84 && bytes[i + 2] == 0x24)
+      return (uint32_t)relative(bytes + i + 3);
+
+    if (mode >= 0x80 && mode <= 0x87 && mode != 0x84)
+      return (uint32_t)relative(bytes + i + 2);
+  }
+
+  return 0;
+}
+
+bool saves_rcx(const uint8_t *bytes, size_t length) {
+  for (size_t i = 0; i + 2 < length; ++i)
+    if ((bytes[i] == 0x48 || bytes[i] == 0x49) && bytes[i + 1] == 0x89 &&
+        (bytes[i + 2] & 0x38) == 0x08)
+      return true;
+
+  return false;
+}
+
+bool read_function(const shellcore_image &image, size_t lea,
+                   app_info_function &function) {
+  static const uint8_t prologue[] = {0x55, 0x48, 0x89, 0xe5};
+  const size_t before = std::min(lea - image.text_start, kFunctionReach);
+  std::vector<uint8_t> bytes(before + kAfterLea);
+
+  if (before < 24 || lea + kAfterLea > image.text_end ||
+      kernel_proc_copyout(image.pid, image.base + lea - before, bytes.data(),
+                          bytes.size()))
+    return false;
+
+  const uint8_t *here = bytes.data() + before;
+  const uint8_t *call =
+      (const uint8_t *)memchr(here + kLeaSize, 0xe8, 32 - kLeaSize);
+
+  if (call && !contains(here - 12, (size_t)(call - here) + 12, 0x31, 0xc9) &&
+      contains(here - 24, (size_t)(call - here) + 24, 0x31, 0xd2))
+    function.field = stored_field(call + kCallSize, 60);
+
+  if (function.field < 0x100 || function.field >= 0x1000)
+    function.field = 0;
+
+  for (size_t i = before - sizeof(prologue) + 1; i-- > 0;)
+    if (!memcmp(bytes.data() + i, prologue, sizeof(prologue))) {
+      function.start = lea - before + i;
+      function.four_arguments = saves_rcx(
+          bytes.data() + i, std::min(kArgumentReach, bytes.size() - i));
+      return true;
+    }
+
+  return false;
+}
+
+bool find_app_info_calls(const shellcore_image &image,
+                         std::vector<size_t> &sites, uint32_t &field,
+                         bool &four_arguments) {
+  const std::vector<size_t> names = attribute_names(image);
+  std::vector<app_info_function> functions;
+  std::vector<size_t> uses;
+
+  if (names.empty())
+    return false;
+
+  if (!scan(image, image.text_start, image.text_end, kLeaSize,
+            [&](const uint8_t *bytes, size_t at, size_t fresh, size_t length) {
+              for (size_t i = 0; i < fresh && i + kLeaSize <= length; ++i)
+                if (bytes[i] == 0x48 && bytes[i + 1] == 0x8d &&
+                    bytes[i + 2] == 0x35 &&
+                    std::find(names.begin(), names.end(),
+                              at + i + kLeaSize + relative(bytes + i + 3)) !=
+                        names.end())
+                  uses.push_back(at + i);
+            }))
+    return false;
+
+  for (size_t use : uses) {
+    app_info_function function;
+
+    if (!read_function(image, use, function))
+      continue;
+
+    const auto known = std::find_if(
+        functions.begin(), functions.end(),
+        [&](const app_info_function &other) {
+          return other.start == function.start;
+        });
+
+    if (known == functions.end())
+      functions.push_back(std::move(function));
+    else if (function.field)
+      known->field = function.field;
+  }
+
+  if (functions.empty() ||
+      !scan(image, image.text_start, image.text_end, kCallSize,
+            [&](const uint8_t *bytes, size_t at, size_t fresh, size_t length) {
+              for (size_t i = 0; i < fresh && i + kCallSize <= length; ++i) {
+                if (bytes[i] != 0xe8)
+                  continue;
+
+                const size_t target =
+                    at + i + kCallSize + relative(bytes + i + 1);
+
+                for (app_info_function &function : functions)
+                  if (function.start == target)
+                    function.callers.push_back(at + i);
+              }
+            }))
+    return false;
+
+  int matches = 0;
+
+  for (const app_info_function &function : functions)
+    if (function.field && function.callers.size() == 1) {
+      sites = {function.callers[0]};
+      field = function.field;
+      four_arguments = function.four_arguments;
+      ++matches;
+    }
+
+  if (matches != 1)
+    return false;
+
+  const size_t first = sites[0];
+
+  for (const app_info_function &function : functions)
+    for (size_t caller : function.callers)
+      if (caller > first && caller - first < kFlagCallReach)
+        sites.push_back(caller);
+
+  if (sites.size() > kFlagCalls)
+    sites.resize(1);
+
+  return true;
+}
+
+bool read_call(pid_t pid, uintptr_t address, uintptr_t &target) {
+  uint8_t bytes[kCallSize];
+
+  if (kernel_proc_copyout(pid, address, bytes, sizeof(bytes)) ||
+      bytes[0] != 0xe8)
+    return false;
+
+  target = address + kCallSize + relative(bytes + 1);
+
+  return true;
+}
+
+void encode_call(uint8_t *bytes, uintptr_t address, uintptr_t target) {
+  const int32_t distance = (int32_t)(target - address - kCallSize);
+
+  bytes[0] = 0xe8;
+  memcpy(bytes + 1, &distance, sizeof(distance));
+}
+
+bool write_code(pid_t pid, uintptr_t address, const void *bytes,
+                size_t length) {
+  const uintptr_t page = address & ~(kHfrPage - 1);
+  const size_t size =
+      ((address + length + kHfrPage - 1) & ~(kHfrPage - 1)) - page;
+  const int protection = kernel_get_vmem_protection(pid, page, size);
+  std::vector<uint8_t> written(length);
+
+  if (protection < 0 || !(protection & PROT_EXEC) ||
+      kernel_mprotect(pid, page, size, PROT_READ | PROT_WRITE | PROT_EXEC))
+    return false;
+
+  const bool done = !pt_copyin(pid, bytes, address, length) &&
+                    !pt_copyout(pid, address, written.data(), length) &&
+                    !memcmp(written.data(), bytes, length);
+
+  kernel_mprotect(pid, page, size, protection);
+
+  return done;
+}
+
+bool write_call(pid_t pid, uintptr_t site, uintptr_t target) {
+  uint8_t call[kCallSize];
+
+  encode_call(call, site, target);
+
+  return write_code(pid, site, call, sizeof(call));
+}
+
+bool write_attached(pid_t pid, const std::vector<call_patch> &patches,
+                    uintptr_t address, const flag_block *block) {
+  uintptr_t current = 0;
+  bool done = true;
+
+  if (pt_attach(pid)) {
+    hen_log(WARN, "[120Hz] Could not attach to SceShellCore: %s",
+            sce_error(errno).c_str());
+    return false;
+  }
+
+  for (const call_patch &patch : patches)
+    done = done && read_call(pid, patch.site, current) && current == patch.from;
+
+  done = done && (!block || write_code(pid, address, block, sizeof(*block)));
+
+  for (size_t i = 0; done && i < patches.size(); ++i) {
+    done = write_call(pid, patches[i].site, patches[i].to);
+
+    if (!done)
+      for (size_t undo = i + 1; undo-- > 0;)
+        write_call(pid, patches[undo].site, patches[undo].from);
+  }
+
+  if (pt_detach(pid, 0) && pt_detach(pid, 0))
+    hen_log(ERROR, "[120Hz] Could not detach from SceShellCore: %s",
+            sce_error(errno).c_str());
+
+  return done;
+}
+
+size_t flag_entry(size_t index) {
+  return index * (size_t)(hfr_flag_next - hfr_flag_stub);
+}
+
+size_t flag_call(size_t index) {
+  return flag_entry(index) + (size_t)(hfr_flag_call - hfr_flag_stub);
+}
+
+void set_code(flag_block &block, const uint8_t *label, uint32_t value) {
+  memcpy(block.code + (label - hfr_flag_stub), &value, sizeof(value));
+}
+
+void set_flags(flag_block &block, const launch_flags &wanted) {
+  set_code(block, hfr_flag_bits, wanted.hfr ? kHfrBits : 0);
+
+  for (size_t i = 0; i < kProTitles; ++i) {
+    uint32_t number = 0;
+
+    if (i < wanted.pro.size()) {
+      memcpy(&number, wanted.pro[i].data() + 4, sizeof(number));
+      number ^= (uint32_t)wanted.pro[i][8] << 4;
+    }
+
+    set_code(block,
+             pro_flag_titles + i * (pro_flag_next - pro_flag_titles) +
+                 kCompareOpcode,
+             number);
+  }
+}
+
+bool set_flag_hook(const launch_flags &wanted) {
+  const bool on = wanted.hfr || !wanted.pro.empty();
+  shellcore_image image;
+  flag_block block{};
+  uintptr_t target = 0;
+
+  if (!open_shellcore(image)) {
+    hen_log(WARN, "[120Hz] SceShellCore could not be read");
+    return false;
+  }
+
+  const uintptr_t address = image.block();
+
+  if (kernel_proc_copyout(image.pid, address, &block, sizeof(block))) {
+    hen_log(WARN, "[120Hz] SceShellCore could not be read");
+    return false;
+  }
+
+  std::vector<call_patch> patches;
+
+  if (block.magic == kFlagMagic) {
+    for (size_t i = 0; i < kFlagCalls; ++i) {
+      const uintptr_t site = image.base + block.sites[i];
+      const uintptr_t entry = address + flag_entry(i);
+      const uintptr_t original = address + flag_call(i) + kCallSize +
+                                 relative(block.code + flag_call(i) + 1);
+
+      if (!block.sites[i])
+        continue;
+
+      if (!read_call(image.pid, site, target))
+        return false;
+
+      if (target == (on ? original : entry))
+        patches.push_back({site, target, on ? entry : original});
+    }
+
+    flag_block changed = block;
+
+    set_flags(changed, wanted);
+
+    const bool same = !memcmp(&changed, &block, sizeof(block));
+
+    return (patches.empty() && same) ||
+           write_attached(image.pid, patches, address,
+                          same ? nullptr : &changed);
+  }
+
+  if (!on)
+    return true;
+
+  static const flag_block empty{};
+  std::vector<size_t> sites;
+  uint32_t field = 0;
+  bool four_arguments = false;
+
+  if (memcmp(&block, &empty, sizeof(block))) {
+    hen_log(WARN, "[120Hz] The room for the launch flags in SceShellCore is "
+                  "already in use until the console restarts");
+    return false;
+  }
+
+  if (!find_app_info_calls(image, sites, field, four_arguments)) {
+    hen_log(WARN, "[120Hz] SceShellCore's game information was not found");
+    return false;
+  }
+
+  memcpy(block.code, hfr_flag_stub, (size_t)(hfr_flag_stub_end - hfr_flag_stub));
+  set_code(block, hfr_flag_field, field);
+  set_code(block, pro_flag_field, field - kProFieldGap);
+  set_flags(block, wanted);
+
+  if (four_arguments)
+    block.code[hfr_flag_info - hfr_flag_stub] = kPushRcx;
+
+  for (size_t i = 0; i < sites.size(); ++i) {
+    const uintptr_t site = image.base + sites[i];
+
+    if (!read_call(image.pid, site, target))
+      return false;
+
+    encode_call(block.code + flag_call(i), address + flag_call(i), target);
+    block.sites[i] = (uint32_t)sites[i];
+    patches.push_back({site, target, address + flag_entry(i)});
+  }
+
+  block.magic = kFlagMagic;
+
+  hen_log(DEBUG, "[120Hz] SceShellCore calls %#x, %#x and %#x, flags at %#x, "
+                 "hook at %#lx",
+          block.sites[0], block.sites[1], block.sites[2], field,
+          (unsigned long)(address - image.base));
+
+  return write_attached(image.pid, patches, address, &block);
+}
+
 }
 
 bool wants_120hz(const std::string &tid) {
-  return tid.starts_with("CUSA") && config_enabled("video.120hz");
+  return (tid.starts_with("CUSA") || tid.starts_with("PPSA")) &&
+         config_enabled("video.120hz");
 }
 
-void enable_120hz(const process_info &game) {
+void update_launch_flags() {
+  static launch_flags applied, tried;
+  static int failures = 0;
+  launch_flags wanted{config_enabled("video.120hz"), pro_mode_titles()};
+
+  const size_t games = wanted.pro.size();
+
+  if (games > kProTitles)
+    wanted.pro.resize(kProTitles);
+
+  if (wanted != tried) {
+    if (games > kProTitles)
+      hen_log(WARN, "[Pro] Only the first %zu of %zu games can use Pro mode",
+              kProTitles, games);
+
+    tried = wanted;
+    failures = 0;
+  }
+
+  if (wanted == applied || failures >= kFlagAttempts)
+    return;
+
+  const bool done = set_flag_hook(wanted);
+
+  if (wanted.hfr != applied.hfr)
+    hen_log(done ? INFO : WARN, "[120Hz] Games %s flagged for 120Hz%s",
+            wanted.hfr ? "are" : "are no longer", done ? "" : ": failed");
+
+  if (wanted.pro != applied.pro) {
+    std::string titles;
+
+    for (const std::string &tid : wanted.pro)
+      titles += " " + tid;
+
+    hen_log(done ? INFO : WARN, "[Pro] Games that start in Pro mode:%s%s",
+            titles.empty() ? " none" : titles.c_str(),
+            done ? "" : ": failed");
+  }
+
+  if (done) {
+    applied = wanted;
+    return;
+  }
+
+  if (++failures == kFlagAttempts && !wanted.pro.empty())
+    notify("Pro mode could not be turned on; restart the console and try "
+           "again");
+}
+
+void allow_4k_output(const process_info &game) {
+  const pid_t pid = game.process_id;
+  const char *tid = game.tid.c_str();
+  const char *const names[4] = {
+      "sceVideoOutOpen", "sceVideoOutRegisterBuffers",
+      "sceVideoOutAddBuffer4k2kPrivilege", "sceVideoOutSysUpdatePrivilege"};
+  uint32_t videoout = 0;
+
+  if (!game.tid.starts_with("CUSA") || !patches_wanted(game.tid))
+    return;
+
+  if (kernel_dynlib_handle(pid, "libSceVideoOut.sprx", &videoout)) {
+    hen_log(WARN, "[4K] %s has no libSceVideoOut.sprx loaded at its entry",
+            tid);
+    return;
+  }
+
+  uint64_t calls[4] = {};
+  std::vector<uintptr_t> slots[2];
+
+  for (int i = 0; i < 4; ++i)
+    calls[i] = kernel_dynlib_dlsym(pid, videoout, names[i]);
+
+  import_slots(pid, videoout, {names[0], names[1]}, slots);
+
+  const bool ready[2] = {calls[0] && calls[2] && !slots[0].empty(),
+                         calls[1] && calls[2] && calls[3] && !slots[1].empty()};
+
+  if (!ready[0] && !ready[1]) {
+    hen_log(WARN, "[4K] %s: not every sceVideoOut call was found", tid);
+    return;
+  }
+
+  for (int i = 0; i < 2; ++i) {
+    uint64_t current = 0;
+
+    if (ready[i] &&
+        !kernel_proc_copyout(pid, slots[i][0], &current, sizeof(current)) &&
+        current)
+      calls[i] = current;
+  }
+
+  std::vector<uint8_t> page(kHfrPage, 0);
+  const struct {
+    const uint8_t *at;
+    uint64_t call;
+  } fields[] = {{uhd_open, calls[0]},
+                {uhd_allow, calls[2]},
+                {qhd_register, calls[1]},
+                {qhd_allow, calls[2]},
+                {qhd_update, calls[3]}};
+
+  memcpy(page.data(), uhd_stub, (size_t)(uhd_stub_end - uhd_stub));
+
+  for (const auto &field : fields)
+    memcpy(page.data() + (field.at - uhd_stub), &field.call,
+           sizeof(field.call));
+
+  const uintptr_t hook = map_pages(pid, page);
+
+  if (!hook) {
+    hen_log(ERROR, "[4K] %s: could not write the hook", tid);
+    return;
+  }
+
+  const uintptr_t hooks[2] = {hook, hook + (uintptr_t)(qhd_stub - uhd_stub)};
+  size_t moved[2] = {};
+
+  for (int i = 0; i < 2; ++i)
+    if (ready[i])
+      for (uintptr_t slot : slots[i])
+        moved[i] += write_slot(pid, slot, hooks[i], true);
+
+  const bool all = moved[0] && moved[0] == slots[0].size() && moved[1] &&
+                   moved[1] == slots[1].size();
+
+  hen_log(all ? INFO : WARN,
+          "[4K] %s: 4K output hooked %zu of %zu import(s), 1440p output "
+          "hooked %zu of %zu",
+          tid, moved[0], slots[0].size(), moved[1], slots[1].size());
+}
+
+void enable_120hz(const process_info &game, uintptr_t code, uintptr_t address) {
   const pid_t pid = game.process_id;
   uint32_t videoout = 0;
 
@@ -345,49 +1200,40 @@ void enable_120hz(const process_info &game) {
     return;
   }
 
-  const intptr_t stub = pt_mmap(pid, 0, 2 * kHfrPage, PROT_READ | PROT_WRITE,
-                                MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+  const bool attached = !code;
 
-  if (stub == -1 || !stub) {
-    hen_log(ERROR, "[120Hz] %s: could not map the hook", game.tid.c_str());
-    return;
-  }
+  if (attached) {
+    code = map_hook(pid, data);
+    address = code + kHfrPage;
+  } else if (!place_hook(pid, data, code, address))
+    code = 0;
 
-  std::vector<uint8_t> page(2 * kHfrPage, 0);
-
-  memcpy(page.data(), hfr_stub, (size_t)(hfr_stub_end - hfr_stub));
-  memcpy(page.data() + kHfrPage, &data, sizeof(data));
-
-  if (pt_copyin(pid, page.data(), stub, page.size()) ||
-      pt_mprotect(pid, stub, kHfrPage, PROT_READ) ||
-      kernel_mprotect(pid, stub, kHfrPage, PROT_READ | PROT_EXEC)) {
+  if (!code) {
     hen_log(ERROR, "[120Hz] %s: could not write the hook", game.tid.c_str());
-    pt_munmap(pid, stub, page.size());
     return;
   }
 
-  const uint64_t hooks[2] = {
-      (uint64_t)stub, (uint64_t)stub + (uint64_t)(hfr_stub_regbuf - hfr_stub)};
+  const uint64_t hooks[2] = {code,
+                             code + (uint64_t)(hfr_stub_regbuf - hfr_stub)};
   int moved = 0, failed = 0;
 
   for (int i = 0; i < 2; ++i)
     for (uintptr_t slot : slots[i])
-      write_slot(pid, slot, hooks[i]) ? ++moved : ++failed;
+      write_slot(pid, slot, hooks[i], attached) ? ++moved : ++failed;
 
   hen_log(INFO,
           "[120Hz] %s: hooked %d import(s) of sceVideoOutOpen and "
           "sceVideoOutRegisterBuffers, %d failed",
           game.tid.c_str(), moved, failed);
   hen_log(DEBUG, "[120Hz] %s: hook at %#lx, %zu and %zu import slot(s)",
-          game.tid.c_str(), (unsigned long)stub, slots[0].size(),
+          game.tid.c_str(), (unsigned long)code, slots[0].size(),
           slots[1].size());
 
   if (!moved)
     return;
 
   pthread_t thread;
-  hfr_watch *watch =
-      new hfr_watch{pid, (uintptr_t)stub + kHfrPage, game.tid, {}};
+  hfr_watch *watch = new hfr_watch{pid, address, game.tid, {}};
 
   for (int i = 0; i < 2; ++i)
     for (uintptr_t slot : slots[i])
@@ -405,70 +1251,50 @@ void enable_120hz(const process_info &game) {
   pthread_detach(thread);
 }
 
-void allow_high_resolution(const process_info &game) {
-  const pid_t pid = game.process_id;
-  const char *tid = game.tid.c_str();
-  uint32_t videoout = 0, kernel = 0;
+void keep_display_service_loaded() {
+  constexpr long kRemoteCall = 0x500000027;
+  static const char service[] = "SceSysAvControl";
+  uint64_t arguments[6]{};
 
-  if (!game.tid.starts_with("CUSA") || !patches_wanted(game.tid))
-    return;
-
-  if (kernel_get_fw_version() >> 16 != kResolutionFirmware) {
-    hen_log(INFO, "[Resolution] %s: output above 1080p is only unlocked on 4.03",
-            tid);
+  if (ps_syscall(kRemoteCall, getpid(), SYS_getpid, arguments) != getpid()) {
+    hen_log(WARN, "[Display] kstuff does not answer; %s is not kept in memory",
+            service);
     return;
   }
 
-  if (kernel_dynlib_handle(pid, "libSceVideoOut.sprx", &videoout) ||
-      kernel_dynlib_handle(pid, "libkernel.sprx", &kernel)) {
-    hen_log(WARN, "[Resolution] %s: a system library is not loaded", tid);
-    return;
+  pid_t pid = -1;
+
+  for (const process_info &process : proc_list_light())
+    if (process.name.starts_with(service))
+      pid = process.process_id;
+
+  const uint64_t entry = pid > 0 ? kernel_dynlib_entry_addr(pid, 0) : 0;
+  uint64_t end = 0;
+  int type = 0;
+
+  for (const process_mapping &range : process_mappings(pid)) {
+    if (end ? range.start != end || range.type != type
+            : entry < range.start || entry >= range.end)
+      continue;
+
+    arguments[0] = range.start;
+    arguments[1] = range.end - range.start;
+    end = range.end;
+    type = range.type;
+
+    if (ps_syscall(kRemoteCall, pid, SYS_mlock, arguments))
+      hen_log(WARN, "[Display] %#lx-%#lx of %s (pid %d) is not kept: %s",
+              (unsigned long)range.start, (unsigned long)range.end, service,
+              (int)pid, sce_error(errno).c_str());
+    else
+      hen_log(INFO, "[Display] %#lx-%#lx of %s (pid %d) stays in memory",
+              (unsigned long)range.start, (unsigned long)range.end, service,
+              (int)pid);
   }
 
-  const char *const name = "sceKernelIsNeoMode";
-  const uint64_t values[2] = {
-      (uint64_t)kernel_dynlib_mapbase_addr(pid, videoout) + kResolutionRead,
-      (uint64_t)kernel_dynlib_dlsym(pid, kernel, name)};
-  std::vector<uintptr_t> slots[2];
-
-  import_slots(pid, UINT32_MAX, {name, name}, slots, videoout);
-
-  if (!values[1] || slots[0].empty()) {
-    hen_log(WARN, "[Resolution] %s: %s was not found", tid, name);
-    return;
-  }
-
-  std::vector<uint8_t> page(kHfrPage, 0);
-
-  memcpy(page.data(), resolution_stub,
-         (size_t)(resolution_stub_end - resolution_stub));
-  memcpy(page.data() + kResolutionValues, values, sizeof(values));
-
-  const intptr_t stub = pt_mmap(pid, 0, page.size(), PROT_READ | PROT_WRITE,
-                                MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-
-  if (stub == -1 || !stub) {
-    hen_log(ERROR, "[Resolution] %s: could not map the hook", tid);
-    return;
-  }
-
-  if (pt_copyin(pid, page.data(), stub, page.size()) ||
-      pt_mprotect(pid, stub, kHfrPage, PROT_READ) ||
-      kernel_mprotect(pid, stub, kHfrPage, PROT_READ | PROT_EXEC)) {
-    hen_log(ERROR, "[Resolution] %s: could not write the hook", tid);
-    pt_munmap(pid, stub, page.size());
-    return;
-  }
-
-  size_t moved = 0;
-
-  for (uintptr_t slot : slots[0])
-    moved += write_slot(pid, slot, stub);
-
-  hen_log(moved == slots[0].size() ? INFO : WARN,
-          "[Resolution] %s: output above 1080p allowed, %zu of %zu import(s) "
-          "hooked",
-          tid, moved, slots[0].size());
+  if (!end)
+    hen_log(WARN, "[Display] %s (pid %d) could not be found in memory", service,
+            (int)pid);
 }
 
 #endif

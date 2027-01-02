@@ -473,6 +473,8 @@ static int write_feature(pid_t pid, const struct shellui_context *c,
 static int restore_features(pid_t pid, const struct shellui_context *c) {
   std::vector<struct shellui_feature> features;
 
+  int yielded = 0;
+
   if (read_features(pid, c, features))
     return -1;
 
@@ -481,16 +483,23 @@ static int restore_features(pid_t pid, const struct shellui_context *c) {
     int active =
         f->kind == 1 ? f->code.hook.installed : f->code.patch.installed;
 
-    if (!active)
-      continue;
+    if (active) {
+      int result = f->kind == 1 ? restore_detour(pid, &f->code.hook)
+                                : restore_patch(pid, &f->code.patch);
 
-    if ((f->kind == 1 ? restore_detour(pid, &f->code.hook)
-                      : restore_patch(pid, &f->code.patch)) ||
-        write_feature(pid, c, i, f))
-      return -1;
+      if (result < 0)
+        return -1;
+
+      f->yielded = result;
+
+      if (write_feature(pid, c, i, f))
+        return -1;
+    }
+
+    yielded |= f->yielded;
   }
 
-  return 0;
+  return yielded;
 }
 
 static int release_features(pid_t pid, const struct shellui_context *c) {
@@ -1132,7 +1141,7 @@ int worker_stop(pid_t pid, uintptr_t address) {
       return -1;
     }
 
-    if (context.ui_installed) {
+    if (context.ui_installed && context.ui_installed != SHELLUI_HOOK_YIELDED) {
       if (!context.ui_clean || !ui_threads_clear(pid, address, &context, 0)) {
         detach_shell(pid);
         continue;
@@ -1140,7 +1149,9 @@ int worker_stop(pid_t pid, uintptr_t address) {
 
       struct detour_hook hook = ui_detour(&context);
 
-      if (restore_features(pid, &context)) {
+      int yielded = restore_features(pid, &context);
+
+      if (yielded < 0) {
         hen_log(ERROR,
                 "[Unload] Could not restore the %u hooks and patches: %s",
                 context.feature_count, sce_error(errno).c_str());
@@ -1148,17 +1159,19 @@ int worker_stop(pid_t pid, uintptr_t address) {
         return -1;
       }
 
-      if (restore_detour(pid, &hook)) {
+      int frame = restore_detour(pid, &hook);
+
+      if (frame < 0) {
         detach_shell(pid);
         errno = EBUSY;
         return -1;
       }
 
-      context.ui_installed = 0;
+      uint32_t left = yielded || frame ? SHELLUI_HOOK_YIELDED : 0;
 
-      uint32_t disabled = 0;
+      context.ui_installed = left;
 
-      if (pt_copyin(pid, &disabled,
+      if (pt_copyin(pid, &left,
                     address + offsetof(struct shellui_context, ui_installed),
                     4)) {
         detach_shell(pid);
@@ -1184,6 +1197,13 @@ int worker_stop(pid_t pid, uintptr_t address) {
 
     if (worker_gone && bootstrap_gone) {
       error = release_features(pid, &context);
+
+      if (!error && context.ui_installed == SHELLUI_HOOK_YIELDED) {
+        hen_log(INFO,
+                "[Unload] Another mod still calls through this build's hooks; "
+                "its memory stays in SceShellUI until a restart");
+        return detach_shell(pid) ? -1 : 0;
+      }
 
       if (!error)
         error = context.ui_trampoline

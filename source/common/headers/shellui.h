@@ -65,7 +65,7 @@ along with this program; see the file COPYING. If not, see
 #define SHELLUI_NUMBER_PATCH_SOURCE 9u
 #define SHELLUI_NUMBER_COUNT 10u
 #define SHELLUI_CHEAT_SOURCES 4u
-#define SHELLUI_PATCH_SOURCES 2u
+#define SHELLUI_PATCH_SOURCES 3u
 
 #define SHELLUI_ROW_CHEATS "id_dl_cheats"
 #define SHELLUI_ROW_ALL_CHEATS "id_dl_all_cheats"
@@ -76,7 +76,7 @@ along with this program; see the file COPYING. If not, see
 #define SHELLUI_CLOCK_POOL 2u
 #define SHELLUI_CLOCK_CLOUDFLARE 3u
 #define SHELLUI_CLOCK_ALIBABA 4u
-#define SHELLUI_CLOCK_FAKE_TEXT "2025/01/01"
+#define SHELLUI_CLOCK_FAKE_TEXT "2027/12/31"
 #define SHELLUI_DEBUG_MENU_OFF 0u
 #define SHELLUI_DEBUG_MENU_MINI 1u
 #define SHELLUI_DEBUG_MENU_FULL 2u
@@ -112,6 +112,7 @@ along with this program; see the file COPYING. If not, see
 #define SHELLUI_OPTION_AUTO_UPDATE (1ull << 42)
 #define SHELLUI_OPTION_SKIP_REST (1ull << 43)
 #define SHELLUI_OPTION_NO_REST (1ull << 44)
+#define SHELLUI_OPTION_PKG_OVERWRITE (1ull << 45)
 
 #ifdef __cplusplus
 
@@ -182,6 +183,7 @@ inline constexpr ShellUISetting shellui_settings[] = {
      "id_config_debug_auto_update"},
     {SHELLUI_OPTION_SKIP_REST, "power.skip_rest", "id_config_power_skip_rest"},
     {SHELLUI_OPTION_NO_REST, "debug.no_rest", "id_config_debug_no_rest"},
+    {SHELLUI_OPTION_PKG_OVERWRITE, "pkg.overwrite", "id_config_pkg_overwrite"},
 };
 
 inline constexpr unsigned SHELLUI_SETTING_COUNT =
@@ -262,10 +264,11 @@ static_assert(sizeof(shellui_numbers) / sizeof(shellui_numbers[0]) ==
 #define SHELLUI_LOG_OFFSET 0x1000
 #define SHELLUI_LOG_SIZE 8192u
 #define SHELLUI_FEATURE_VERSION 2u
+#define SHELLUI_HOOK_YIELDED 2u
 
 struct shellui_feature {
   uint32_t kind;
-  uint32_t reserved;
+  uint32_t yielded;
 
   union {
     struct detour_hook hook;

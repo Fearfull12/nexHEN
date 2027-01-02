@@ -24,6 +24,7 @@ along with this program; see the file COPYING. If not, see
 
 bool start_pkg_server();
 void stop_pkg_server();
+bool pkg_queue_busy();
 
 bool install_pkg(const std::string &target, bool *already_queued = nullptr,
                  std::string *message = nullptr);

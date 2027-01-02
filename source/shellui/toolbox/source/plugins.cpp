@@ -252,8 +252,7 @@ void append_title_plugins(XMLDocument &doc, XMLElement *list,
     if (count >= kMaxRows)
       break;
 
-    const std::string id =
-        row_id(kAutoPluginPrefix, scope + "|" + file.name, count);
+    const std::string id = hex_id(kAutoPluginPrefix, scope + "|" + file.name);
     bool on = plugin_loads_with(file, scope);
 
 #ifdef __ORBIS__
@@ -386,9 +385,8 @@ void append_process_plugins(XMLDocument &doc, XMLElement *list,
     if (count >= kMaxRows)
       break;
 
-    const std::string id =
-        row_id(kProcessPluginPrefix,
-               std::to_string(process.pid) + "|" + file.name, count);
+    const std::string id = hex_id(
+        kProcessPluginPrefix, std::to_string(process.pid) + "|" + file.name);
     const std::string folder = parent_dir(file.path);
     bool on = std::find(process.plugins.begin(), process.plugins.end(),
                         file.name) != process.plugins.end();
@@ -567,7 +565,7 @@ void append_plugin_folder(XMLDocument &doc, XMLElement *list,
     if (parent_dir(file.path) != folder)
       continue;
 
-    const std::string id = row_id(kPluginPrefix, file.name, count);
+    const std::string id = hex_id(kPluginPrefix, file.name);
     bool enabled = false;
 
 #ifdef __ORBIS__
@@ -642,6 +640,12 @@ void append_title_plugins_link(XMLDocument &doc, XMLElement *list,
                  "Choose the plugins " + tid + " loads", "plugins");
 }
 
+bool lists_processes(const std::string &key) {
+  return key == kProcessListKey || process_key_pid(key) > 0 ||
+         key == kProcessAutoKey ||
+         process_scope(decode_hex_id(key, kProcessAutoPrefix));
+}
+
 std::string plugin_auto_key(const std::string &resource) {
   const std::string marker = std::string(".") + kPluginAutoFile;
   const size_t at = resource.rfind(marker);
@@ -653,10 +657,8 @@ std::string plugin_auto_key(const std::string &resource) {
   const std::string key = resource.substr(from, resource.size() - from - 4);
   const std::string scope = folded_title(key, true);
 
-  return key == "index" || key == kProcessListKey || process_key_pid(key) > 0 ||
-                 key == kProcessAutoKey ||
-                 process_scope(decode_hex_id(key, kProcessAutoPrefix)) ||
-                 scope == kPluginEveryTitle || valid_title_id(scope)
+  return key == "index" || lists_processes(key) || scope == kPluginEveryTitle ||
+                 valid_title_id(scope)
              ? key
              : std::string();
 }

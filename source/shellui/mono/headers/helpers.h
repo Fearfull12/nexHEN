@@ -241,6 +241,7 @@ void generate_payloads_menu_xml(std::string &xml_string);
 void generate_auto_payloads_xml(std::string &xml_string);
 void generate_plugins_xml(std::string &xml_string);
 void generate_cheats_xml(std::string &xml_string, bool shortcut);
+void generate_patches_xml(std::string &xml_string);
 void generate_config_xml(std::string &xml_string);
 
 constexpr float kRowPitchTall = 130.0f;

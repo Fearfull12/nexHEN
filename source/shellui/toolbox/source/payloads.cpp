@@ -187,8 +187,8 @@ void append_payloads(XMLDocument &doc, XMLElement *list, bool automatic,
     if (!automatic && payload_folder(file.path) != folder)
       continue;
 
-    const std::string id = row_id(
-        automatic ? kAutoPayloadPrefix : kPayloadPrefix, file.name, count);
+    const std::string id =
+        hex_id(automatic ? kAutoPayloadPrefix : kPayloadPrefix, file.name);
     std::string second_title =
         automatic       ? "Load this payload whenever " NAME_SYM " starts"
         : file.autoload ? "Loads automatically with " NAME_SYM

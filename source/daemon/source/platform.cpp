@@ -29,10 +29,10 @@ along with this program; see the file COPYING. If not, see
 
 #include <poll.h>
 
-bool spawn_thread(void *(*entry)(void *)) {
+bool spawn_thread(void *(*entry)(void *), void *argument) {
   pthread_t thread;
 
-  int rc = pthread_create(&thread, nullptr, entry, nullptr);
+  int rc = pthread_create(&thread, nullptr, entry, argument);
 
   if (rc) {
     hen_log(ERROR, "[Daemon] A worker thread could not be started: %s",
@@ -146,6 +146,29 @@ void restart_now(bool daemon) {
   }
 
   hen_log(INFO, "[Daemon] Handing over to the replacement daemon");
+
+  _exit(0);
+#endif
+}
+
+bool unload_allowed(std::string &message) {
+  if (!front_app().tid.empty())
+    message = "Close the running game or app before unloading " NAME;
+  else if (pkg_queue_busy())
+    message = "Finish or clear the package queue before unloading " NAME;
+
+  return message.empty();
+}
+
+void unload_now() {
+  hen_log(INFO, "[Daemon] Unloading");
+
+#ifdef __ORBIS__
+  daemon_stopping = true;
+#endif
+
+#ifdef __PROSPERO__
+  kill_process("SceShellUI");
 
   _exit(0);
 #endif
@@ -283,7 +306,7 @@ static constexpr uint16_t ntp_port = 123;
 static constexpr int ntp_wait_ms = 2000;
 static constexpr int64_t ntp_unix_offset = 2208988800LL;
 static constexpr int64_t earliest_plausible = 1700000000LL;
-static constexpr int start_attempts = 6;
+static constexpr int auto_attempts = 6;
 
 static std::mutex clock_mutex;
 
@@ -370,8 +393,8 @@ bool sync_clock(std::string &message) {
   return leave_marker(std::to_string(seconds) + "\n");
 }
 
-static void *start_thread(void *) {
-  for (int attempt = 0; attempt < start_attempts; attempt++) {
+static void *auto_thread(void *) {
+  for (int attempt = 0; attempt < auto_attempts; attempt++) {
     std::string message;
     bool ok = sync_clock(message);
 
@@ -380,7 +403,7 @@ static void *start_thread(void *) {
       return nullptr;
     }
 
-    hen_log(WARN, "[Clock] Startup update failed: %s", message.c_str());
+    hen_log(WARN, "[Clock] Automatic update failed: %s", message.c_str());
 
     sleep(10);
   }
@@ -389,11 +412,11 @@ static void *start_thread(void *) {
   return nullptr;
 }
 
-void sync_clock_at_start() {
+void auto_sync_clock() {
   unlink(CLOCK_MARKER);
 
   if (!config_integer("datetime.auto", 0))
     return;
 
-  spawn_thread(start_thread);
+  spawn_thread(auto_thread);
 }

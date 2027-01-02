@@ -40,6 +40,7 @@ along with this program; see the file COPYING. If not, see
 #include "utilities.h"
 
 #include <cmath>
+#include <sys/ioccom.h>
 #include <sys/syscall.h>
 
 #ifdef __ORBIS__
@@ -58,6 +59,7 @@ void power_terminate_detour() {
 #ifdef __PROSPERO__
 
 static const unsigned long kRnpsDecryptIoctl = 0x5203;
+static const int kRnpsPending = (int)0x800F1225;
 static const int kRnpsBundleMax = 64 * 1024 * 1024;
 
 MonoString *system_version_detour(MonoObject *Instance) {
@@ -105,6 +107,37 @@ void call_decrypt_detour(MonoArray *bundleData, int bundleOffset,
     return;
 
   patch_bundle_strings(bundle + payload, realPayloadSize, *realPayloadSize);
+}
+
+bool settings_app_has(std::string_view text) {
+  static const char path[] =
+      "/system_ex/rnps/apps/NPXS40008/application.ps.bundle";
+  static const std::string_view known = "debug_settings";
+  std::vector<uint8_t> bundle;
+  int result = -1;
+  const int device = open("/dev/rnps", O_RDWR);
+
+  if (device >= 0 && read_payload(path, bundle)) {
+    rnps_decrypt_args args = {bundle.data(), (int)bundle.size(), kRnpsPending};
+
+    result = ioctl(device, _IOWR('R', 3, rnps_decrypt_args), &args);
+
+    if (!result)
+      result = args.error;
+  }
+
+  if (device >= 0)
+    close(device);
+
+  const std::string_view app((const char *)bundle.data(), bundle.size());
+
+  if (result || app.find(known) == app.npos) {
+    hen_log(WARN, "[Settings] The Settings app could not be read (%s)",
+            sce_error(result).c_str());
+    return true;
+  }
+
+  return app.find(text) != app.npos;
 }
 
 int ioctl_detour(int fd, unsigned long request, void *argp) {

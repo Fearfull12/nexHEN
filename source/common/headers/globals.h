@@ -52,7 +52,7 @@ along with this program; see the file COPYING. If not, see
 
 #define FAN_TARGET_MIN 50
 #define FAN_TARGET_MAX 95
-#define FAN_TARGET_STOCK 95
+#define FAN_TARGET_STOCK 91
 
 #define NEXHEN_PKG_PORT 9090
 
@@ -117,6 +117,11 @@ static inline void hen_tmp_prepare() {
 #define DAEMON_RESTART_MARKER SYS_TMP "daemon_restart"
 #define HEADSET_FILE SYS_TMP "nexhen-headset"
 #define THREAD_REGISTRY SYS_TMP "shellui.threads"
+#define EXTENDED_MEMORY_FILE SYS_TMP "extended_memory.txt"
+
+#define KSTUFF_LATEST_FILE ASSETS_DIR "kstuff-ng-latest.elf"
+#define KSTUFF_TRIAL_FILE ASSETS_DIR "kstuff-ng-trial.elf"
+#define KSTUFF_TRIAL_MARKER SYS_TMP "kstuff_trial"
 
 #define RNPS_DUMPER_FILE "rnps-dumper.elf"
 #define RNPS_DUMP_DIR "/data/rnps_dumps/"

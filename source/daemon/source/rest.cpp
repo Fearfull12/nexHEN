@@ -211,6 +211,7 @@ static void resume_after_rest(const char *why) {
   resting = false;
   turn_off_asked = false;
   hen_log(INFO, "[Rest] %s; resuming", why);
+  auto_sync_clock();
 
 #ifdef __ORBIS__
   log_loader("after wake");

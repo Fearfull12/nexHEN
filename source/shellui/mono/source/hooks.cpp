@@ -414,6 +414,8 @@ static bool queue_toolbox_hooks(MonoImage *corlib) {
     add_feature(AppSystem_img, "Sce.Vsh.ShellUI.Library", "OptionMenuFactory",
                 method, 0, nullptr);
 
+  queue_trophy_hooks(platform);
+
   if (!ok)
     hen_log(WARN, "[Toolbox] Required method missing; leaving entry unchanged");
 

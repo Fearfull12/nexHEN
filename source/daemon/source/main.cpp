@@ -22,6 +22,7 @@ along with this program; see the file COPYING. If not, see
 #include "globals.h"
 #include "log.h"
 #include "payload.h"
+#include "plugins_internal.h"
 #include "playtime.h"
 #include "process.h"
 #include "sdk_defs.h"
@@ -417,6 +418,17 @@ static void wait_for_drives(const std::string &tid, pid_t pid,
           tid.c_str(), DRIVE_WAIT_SECONDS);
 }
 
+static void *launch_flags_thread(void *) {
+  while (true) {
+    if (!rest_pending())
+      update_launch_flags();
+
+    sleep(1);
+  }
+
+  return nullptr;
+}
+
 static void *app_thread(void *) {
   pid_t last_pid = app_pid();
   std::string mounted_sandbox;
@@ -510,22 +522,36 @@ static void *app_thread(void *) {
         int loaded = 0;
         bool drives_waited = false;
 
-        for (const plugin_binding &binding : bindings) {
+        for (plugin_binding &binding : bindings) {
           if (plugin_auto_titles(&binding).empty())
             continue;
 
           flagged++;
 
           if (!plugin_auto(&binding, tid)) {
-            hen_log(WARN, "[Plugins] %s is flagged for %s, skipping %s",
+            hen_log(DEBUG, "[Plugins] %s is flagged for %s, skipping %s",
                     binding.path.c_str(), plugin_auto_text(&binding).c_str(),
                     tid.c_str());
             continue;
           }
 
+          binding.path = plugin_detail::ready_plugin(binding.path);
+
           if (plugin_loaded(current_pid, binding.path.c_str()) ||
               plugin_loaded(current_pid, spoof_path(binding.path).c_str())) {
             loaded++;
+            continue;
+          }
+
+          if (elf_plugin(binding.path)) {
+            std::string message;
+
+            if (set_plugin(current_pid, binding.path, true, message))
+              loaded++;
+            else
+              hen_log(WARN, "[Plugins] Autoload %s into %s failed: %s",
+                      binding.path.c_str(), tid.c_str(), message.c_str());
+
             continue;
           }
 
@@ -560,7 +586,12 @@ static void *app_thread(void *) {
           abi_spoof spoof;
           const std::string path =
               spoof.path_for(binding.path, tid, current_pid);
-          const PluginCall call = load_plugin(current_pid, path.c_str());
+
+          open_game_code(current_pid);
+
+          const PluginCall call =
+              load_plugin(current_pid, path.c_str(), remote_timeout_ms,
+                          game_room(get_process(current_pid)));
 
           log_plugin_call("load", path, current_pid, call);
 
@@ -887,9 +918,8 @@ int main() {
   }
 
   start_services();
-  start_module_service();
   spawn_thread(play_time_thread);
-  sync_clock_at_start();
+  auto_sync_clock();
   update_fan_control();
   mkdir(PKGS_DIR, 0755);
 #endif
@@ -923,21 +953,24 @@ int main() {
 #endif
 
   start_pkg_server();
+  start_module_service();
   spawn_thread(process_autoload_thread);
   spawn_thread(payload_watch_thread);
 
 #ifdef __PROSPERO__
 
+  spawn_thread(launch_flags_thread);
   spawn_thread(app_thread);
   spawn_thread(headset_thread);
   spawn_thread(game_memory_thread);
 
   sleep(5);
 
+  keep_display_service_loaded();
   start_services();
   start_etahen_ipc();
 
-  sync_clock_at_start();
+  auto_sync_clock();
   reap_sandboxes();
   mount_data_everywhere();
 

@@ -52,7 +52,9 @@ struct app_info {
   int32_t AppId;
   uint8_t _padding0[12];
   char TitleId[10];
-  uint8_t _padding1[102];
+  uint8_t _padding1[14];
+  uint32_t Attribute;
+  uint8_t _padding2[84];
 };
 
 struct launch_uri_params {
@@ -217,22 +219,6 @@ static_assert(sizeof(DceFlipStatus) == 72);
 
 #define REGMGR_KEY_HOME_TITLE_IDS 2013448470u
 
-#ifdef __PROSPERO__
-#define PROC_VMSPACE_OFFSET 0x200
-#define VMSPACE_ROOT_ENTRY 0x08
-#define VMSPACE_NUM_ENTRIES 0x1A8
-#define VMSPACE_ENTRY_OFFSET 0x58
-#define VMSPACE_ENTRY_PROT 0x64
-#define VMSPACE_ENTRY_NAME 0x142
-#else
-#define PROC_VMSPACE_OFFSET 0x168
-#define VMSPACE_ROOT_ENTRY 0x00
-#define VMSPACE_NUM_ENTRIES 0x100
-#define VMSPACE_ENTRY_OFFSET 0x50
-#define VMSPACE_ENTRY_PROT 0x5C
-#define VMSPACE_ENTRY_NAME 0x8D
-#endif
-
 struct lnc_app_param {
   uint32_t size;
   int32_t user_id;
@@ -241,15 +227,12 @@ struct lnc_app_param {
   uint64_t check_flag;
 };
 
-#define VMSPACE_ENTRY_START 0x20
-#define VMSPACE_ENTRY_END 0x28
-#define VMSPACE_PROT_MASK 0x7
-
 #ifdef __cplusplus
 extern "C" {
 #endif
 
 #ifdef __PROSPERO__
+unsigned long kernel_get_vmem_entry(int pid, unsigned long addr);
 int sceAppInstUtilInitialize(void);
 int sceAppInstUtilInstallByPackage(struct SceAppInstallMetaInfo *,
                                    struct SceAppInstallPkgInfo *,

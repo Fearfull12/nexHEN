@@ -172,7 +172,7 @@ void run_clock_pass() {
 
   bool fake = !strncmp(text, "fake", 4);
   int64_t seconds = fake ? 0 : strtol(text, nullptr, 10);
-  bool done = fake ? set_local_time(rtc, {2025, 1, 1, 0, 0, 0, 0})
+  bool done = fake ? set_local_time(rtc, {2027, 12, 31, 0, 0, 0, 0})
                    : seconds > 0 && set_network_time(rtc, seconds);
 
   ui_notify(done ? "Date and time updated"

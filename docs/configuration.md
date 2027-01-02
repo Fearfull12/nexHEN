@@ -164,11 +164,12 @@ Whole numbers from 0 to 255; `background.a` is the background opacity from 0 to 
 | `disc.close_player` | Close Disc Player on Load | `false` |
 | `disc.eject` | Eject Disc on Load | `false` |
 | `pkg.delete_after` | Not in the toolbox: delete packages after they install | `false` |
-| `cheats.source` | Cheat Source: `0` etaHEN, `1` GoldHEN, `2` OnionHEN, `3` shadPS4 | PS4 `1`, PS5 `0` |
-| `patches.source` | Patch Source: `0` illusionyy, `1` shadPS4 | `0` |
+| `pkg.overwrite` | Overwrite Installed Packages (PS4) | `false` |
+| `cheats.source` | Cheat Source: `0` etaHEN, `1` GoldHEN, `2` TeeKay87, `3` shadPS4 | PS4 `1`, PS5 `0` |
+| `patches.source` | Patch Source: `0` illusionyy, `1` shadPS4, `2` NEO Enabler (PS5 only) | `0` |
 | `datetime.source` | Update Source: `0` Google, `1` Fake Date, `2` NTP Pool, `3` Cloudflare, `4` Alibaba | `0` |
-| `datetime.auto` | Update at Startup: `0` Off, `1` On | `0` |
-| `video.120hz` | 120Hz for PS4 Games, PS5 only | `false` |
+| `datetime.auto` | Update Automatically, at every load and after rest mode: `0` Off, `1` On | `0` |
+| `video.120hz` | 120Hz for Games, PS5 only: covers PS4 and PS5 games | `false` |
 | `memory.ps4_games` | Extra Memory for PS4 Games, PS5 only: gives a PS4 game all the extra direct memory the kernel allows, and more flexible memory, when it starts | `false` |
 | `power.skip_rest` | Turn Off Instead of Rest Mode | `false` |
 
@@ -185,6 +186,7 @@ Whole numbers from 0 to 255; `background.a` is the background opacity from 0 to 
 | `debug_logs` | Debug Logs: writes detailed debug lines to the logs; turn it off to keep the logs short | `true` |
 | `nightly` | Nightly Builds: updates and the update check use the latest build of the nightly branch instead of the latest release; set by the choice in **Update nexHEN** | `false` |
 | `auto_update` | Auto Update: the first time nexHEN loads after a boot, a newer build of the chosen channel is downloaded and installed; `false` only shows a notification | `true` |
+| `update_kstuff` | Keep kstuff Updated, PS5 only: turning it on downloads the newest [kstuff-ng](https://github.com/EchoStretch/kstuff-ng) build, and the first load after every boot downloads a newer one if there is one; a downloaded build is used from the next restart. `false` uses your own `assets/services/kstuff.elf`, or the built-in kstuff without one | `false` |
 | `no_rest` | Disable Rest Mode Support: when the console wakes from rest, nexHEN unloads; ShellUI is left stock and the daemon exits | `false` |
 
 ### [general.home_screen]
@@ -220,7 +222,7 @@ manual-only.elf
 
 ## plugins.ini
 
-Plugins are listed under a section that names the titles they belong to. [Plugin Autoload](toolbox.md#pages) in the toolbox edits this file.
+Plugins are listed under a section that names the titles they belong to. [Plugin Autoload](toolbox.md#pages) in the toolbox edits this file. A plugin whose file no longer exists is removed from it, except on a USB or extended storage drive, which may only be unplugged.
 
 | Line | Meaning |
 | --- | --- |
@@ -273,4 +275,4 @@ Game names set with **★ Rename** in a game's options menu, by title ID. Renami
 }
 ```
 
-A name can be up to 128 bytes. **PS5:** the new name shows everywhere the system shows the game's name. **PS4:** it shows in the toolbox; home screen tiles keep the original name.
+A name can be up to 128 bytes. **PS5:** the new name shows everywhere the system shows the game's name. **PS4:** it shows on the home screen, in the Library, on the game's Information page and in the toolbox.

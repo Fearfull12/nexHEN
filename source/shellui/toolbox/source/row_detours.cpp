@@ -40,6 +40,7 @@ along with this program; see the file COPYING. If not, see
 #include "utilities.h"
 
 #include <cmath>
+#include <set>
 #include <sys/syscall.h>
 
 #ifdef __ORBIS__
@@ -550,6 +551,8 @@ int on_press_detour(MonoObject *Instance, MonoObject *element, MonoObject *e) {
     ipc_send(SET_SETTING, {"memory.ps4_games"});
   } else if (id == "id_config_power_skip_rest") {
     ipc_send(SET_SETTING, {"power.skip_rest"});
+  } else if (id == "id_config_debug_update_kstuff") {
+    ipc_send(SET_SETTING, {"debug.update_kstuff"});
   } else if (id == "id_config_debug_log_regmgr") {
     ipc_send(SET_SETTING, {"debug.log_regmgr"});
     log_regmgr_keys = config_enabled("debug.log_regmgr");
@@ -642,69 +645,9 @@ int on_press_detour(MonoObject *Instance, MonoObject *element, MonoObject *e) {
   return OnPress_orig(Instance, element, e);
 }
 
-int on_pre_create_detour(MonoObject *Instance, MonoObject *element) {
-  MonoString *s_MonoText = nullptr;
+static std::set<std::string> value_rows;
 
-  if (!Instance || !element)
-    return OnPreCreate_orig(Instance, element);
-
-  std::string id = get_property_value(element, "Id");
-
-  std::transform(id.begin(), id.end(), id.begin(),
-                 [](unsigned char c) { return std::tolower(c); });
-
-  if (id == "_footer") {
-    if (our_settings_page())
-      spawn_hint_strip(Instance);
-    else
-      drop_hint_strip();
-
-    save_sliders();
-    slider_probed = false;
-    slider_row = -1;
-  } else {
-    slider_row++;
-  }
-
-  if (!set_value_method) {
-    MonoAssembly *Legacy_assembly =
-        mono_domain_assembly_open(Root_Domain, legacy_dec);
-
-    if (!Legacy_assembly) {
-      hen_log(ERROR, "[Version] Could not open the assembly");
-      return OnPreCreate_orig(Instance, element);
-    }
-
-    MonoImage *leg_img = mono_assembly_get_image(Legacy_assembly);
-
-    if (!leg_img) {
-      hen_log(ERROR, "[Version] Could not get the assembly image");
-      return OnPreCreate_orig(Instance, element);
-    }
-
-    MonoClass *klass = mono_class_from_name(leg_img, UI3_dec, "SettingElement");
-
-    if (!klass) {
-      hen_log(ERROR, "[Version] Could not find the settings class");
-      return OnPreCreate_orig(Instance, element);
-    }
-
-    MonoProperty *s_Property =
-        mono_class_get_property_from_name(klass, "Value");
-
-    if (s_Property == NULL) {
-      hen_log(ERROR, "[Version] Could not find the version property");
-      return OnPreCreate_orig(Instance, element);
-    }
-
-    set_value_method = mono_property_get_set_method(s_Property);
-
-    if (set_value_method == NULL) {
-      hen_log(ERROR, "[Version] Could not find the version setter");
-      return OnPreCreate_orig(Instance, element);
-    }
-  }
-
+static bool row_value(const std::string &id, std::string &value) {
   bool enabled = false;
   int list_val = -1;
 
@@ -737,6 +680,8 @@ int on_pre_create_detour(MonoObject *Instance, MonoObject *element) {
     enabled = config_enabled("memory.ps4_games");
   else if (id == "id_config_power_skip_rest")
     enabled = config_enabled("power.skip_rest");
+  else if (id == "id_config_debug_update_kstuff")
+    enabled = config_enabled("debug.update_kstuff");
   else if (id == "id_config_debug_log_regmgr")
     enabled = config_enabled("debug.log_regmgr");
   else if (id == "id_config_debug_debug_notis")
@@ -821,18 +766,111 @@ int on_pre_create_detour(MonoObject *Instance, MonoObject *element) {
        id.starts_with("id_config_disc_") ||
        id.starts_with("id_config_video_") ||
        id.starts_with("id_config_memory_") ||
+       id.starts_with("id_config_power_") ||
        id.starts_with("id_config_debug_") ||
        id.starts_with("id_config_shortcuts_") ||
        id.starts_with("id_config_home_screen_"))) {
-    if (list_val != -1)
-      s_MonoText =
-          mono_string_new(Root_Domain, std::to_string(list_val).c_str());
-    else
-      s_MonoText = mono_string_new(Root_Domain, enabled ? "1" : "0");
+    value = list_val != -1 ? std::to_string(list_val) : enabled ? "1" : "0";
+    return true;
   }
 
-  if (s_MonoText)
-    mono_runtime_invoke(set_value_method, element, (void **)&s_MonoText, NULL);
+  return false;
+}
+
+static void set_row_value(MonoObject *element, const std::string &value) {
+  MonoString *text = mono_string_new(Root_Domain, value.c_str());
+
+  mono_runtime_invoke(set_value_method, element, (void **)&text, nullptr);
+}
+
+void sync_row_values(MonoObject *manager) {
+  MonoClass *reset = find_method_class(manager, "ResetMenuItem", 1);
+
+  for (const std::string &id : value_rows) {
+    MonoObject *element = page_element(manager, id);
+    std::string value;
+
+    if (!element || !row_value(id, value) ||
+        get_property_value(element, "Value") == value)
+      continue;
+
+    set_row_value(element, value);
+
+    if (reset)
+      Invoke<void>(pui_img, reset, manager, "ResetMenuItem",
+                   mono_string_new(Root_Domain, id.c_str()));
+
+    hen_log(DEBUG, "[Refresh] %s is now %s", id.c_str(), value.c_str());
+  }
+}
+
+int on_pre_create_detour(MonoObject *Instance, MonoObject *element) {
+  if (!Instance || !element)
+    return OnPreCreate_orig(Instance, element);
+
+  std::string id = get_property_value(element, "Id");
+
+  std::transform(id.begin(), id.end(), id.begin(),
+                 [](unsigned char c) { return std::tolower(c); });
+
+  if (id == "_footer") {
+    if (our_settings_page())
+      spawn_hint_strip(Instance);
+    else
+      drop_hint_strip();
+
+    save_sliders();
+    slider_probed = false;
+    slider_row = -1;
+  } else {
+    slider_row++;
+  }
+
+  if (!set_value_method) {
+    MonoAssembly *Legacy_assembly =
+        mono_domain_assembly_open(Root_Domain, legacy_dec);
+
+    if (!Legacy_assembly) {
+      hen_log(ERROR, "[Version] Could not open the assembly");
+      return OnPreCreate_orig(Instance, element);
+    }
+
+    MonoImage *leg_img = mono_assembly_get_image(Legacy_assembly);
+
+    if (!leg_img) {
+      hen_log(ERROR, "[Version] Could not get the assembly image");
+      return OnPreCreate_orig(Instance, element);
+    }
+
+    MonoClass *klass = mono_class_from_name(leg_img, UI3_dec, "SettingElement");
+
+    if (!klass) {
+      hen_log(ERROR, "[Version] Could not find the settings class");
+      return OnPreCreate_orig(Instance, element);
+    }
+
+    MonoProperty *s_Property =
+        mono_class_get_property_from_name(klass, "Value");
+
+    if (s_Property == NULL) {
+      hen_log(ERROR, "[Version] Could not find the version property");
+      return OnPreCreate_orig(Instance, element);
+    }
+
+    set_value_method = mono_property_get_set_method(s_Property);
+
+    if (set_value_method == NULL) {
+      hen_log(ERROR, "[Version] Could not find the version setter");
+      return OnPreCreate_orig(Instance, element);
+    }
+  }
+
+  std::string value;
+
+  if (row_value(id, value)) {
+    value_rows.insert(id);
+    set_row_value(element, value);
+  }
 
   size_t slider = slider_spec_index(id);
   int row = slider_row;

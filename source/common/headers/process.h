@@ -35,6 +35,7 @@ struct process_info {
   pid_t parent_id = -1;
   int64_t start_seconds = 0, start_microseconds = 0;
   int64_t born_microseconds = 0;
+  int32_t thread_id = 0;
   std::string thread_name;
   int state = 0;
   uint64_t flags = 0;
@@ -42,11 +43,19 @@ struct process_info {
 };
 
 bool same_instance(const process_info &a, const process_info &b);
+
+struct process_mapping {
+  uint64_t start = 0, end = 0, offset = 0;
+  int protection = 0, type = 0;
+};
+
 int64_t process_age_ms(const process_info &info);
 
 std::vector<process_info> proc_list();
 std::vector<process_info> proc_list_light();
 process_info get_process(pid_t pid);
+std::vector<int32_t> thread_ids(pid_t pid);
+std::vector<process_mapping> process_mappings(pid_t pid);
 bool is_stopped(pid_t pid);
 bool valid_title_id(const std::string &tid);
 std::string proc_name(pid_t pid);

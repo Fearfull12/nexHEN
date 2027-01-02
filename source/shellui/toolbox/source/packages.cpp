@@ -165,6 +165,10 @@ std::vector<QueueEntry> package_queue() {
   return queue;
 }
 
+bool moving(const QueueEntry &entry) {
+  return entry.state == "installing" || entry.state == "uploading";
+}
+
 std::string package_status_text(const QueueEntry &entry) {
   const std::string speed = human_size(entry.speed);
   std::string percent = std::to_string(entry.percent) + "%";
@@ -177,9 +181,6 @@ std::string package_status_text(const QueueEntry &entry) {
 
   if (entry.state == "uploading")
     return "Uploading " + percent;
-
-  if (entry.state == "waiting")
-    return "Queued for install";
 
   if (entry.state == "paused")
     return entry.message.empty() ? "Paused" : entry.message;
@@ -230,9 +231,18 @@ std::vector<PackageFile> package_files() {
   return files;
 }
 
+PackageFile find_package(const std::vector<PackageFile> &files,
+                         const std::string &path) {
+  for (const PackageFile &file : files)
+    if (file.path == path)
+      return file;
+
+  return {path, 0, "", "", ""};
+}
+
 std::string package_title(const PackageFile &file) {
   if (file.title.empty())
-    return file_name(file.path);
+    return parent_dir(file.path);
 
   std::string text = file.title;
 
@@ -242,12 +252,27 @@ std::string package_title(const PackageFile &file) {
   return file.version.empty() ? text : text + " · " + file.version;
 }
 
-std::string package_summary(const PackageFile &file) {
-  const std::string size = human_size(file.size);
-  const std::string name =
-      file.title.empty() ? parent_dir(file.path) : file_name(file.path);
+std::string package_summary(const PackageFile &file,
+                            const std::vector<QueueEntry> &queue) {
+  std::string lead = human_size(file.size);
 
-  return size.empty() ? name : size + " · " + name;
+  for (const QueueEntry &entry : queue) {
+    if (entry.target != file.path)
+      continue;
+
+    if (moving(entry))
+      break;
+
+    const std::string status = package_status_text(entry);
+
+    if (!status.empty())
+      lead = status;
+
+    break;
+  }
+
+  return lead.empty() ? package_title(file)
+                      : lead + " · " + package_title(file);
 }
 
 std::string package_upload_hint() {
@@ -356,21 +381,10 @@ void append_package_source(XMLDocument &doc, XMLElement *list,
     if (file.path.size() > 1023)
       continue;
 
-    const std::string id = row_id(kPackagePrefix, file.path, count);
-    std::string detail;
+    const std::string id = hex_id(kPackagePrefix, file.path);
 
-    for (const QueueEntry &entry : queue) {
-      if (entry.target != file.path)
-        continue;
-
-      detail = package_status_text(entry);
-      break;
-    }
-
-    if (detail.empty())
-      detail = package_summary(file);
-
-    add_row(doc, list, "button", id, package_title(file), detail, "pkg_file");
+    add_row(doc, list, "button", id, file_name(file.path),
+            package_summary(file, queue), "pkg_file");
 
 #ifdef __PROSPERO__
     pkg_files.push_back({id, file_name(file.path), file.path});
@@ -452,7 +466,7 @@ std::vector<row_progress> package_progress() {
   std::vector<row_progress> rows;
 
   for (const QueueEntry &entry : package_queue()) {
-    if (entry.state != "installing" && entry.state != "uploading")
+    if (!moving(entry))
       continue;
 
     const float fraction = std::min(entry.percent, 100u) / 100.0f;
@@ -460,7 +474,7 @@ std::vector<row_progress> package_progress() {
 
 #ifdef __ORBIS__
     for (const char *prefix : {kPackagePrefix, kQueuePrefix})
-      rows.push_back({row_id(prefix, entry.target, 0), fraction, text});
+      rows.push_back({hex_id(prefix, entry.target), fraction, text});
 #endif
 #ifdef __PROSPERO__
     for (const auto *list : {&pkg_files, &pkg_queue_rows})
@@ -471,6 +485,16 @@ std::vector<row_progress> package_progress() {
   }
 
   return rows;
+}
+
+std::string package_queue_state() {
+  std::string state;
+
+  for (const QueueEntry &entry : package_queue())
+    state += entry.state + '\t' + entry.target + '\t' +
+             (moving(entry) ? std::string() : entry.message) + '\n';
+
+  return state;
 }
 
 bool package_failed(const std::string &target) {
@@ -486,19 +510,22 @@ void append_queue(XMLDocument &doc, XMLElement *list) {
   pkg_queue_rows.clear();
 #endif
 
+  const std::vector<QueueEntry> queue = package_queue();
+  const std::vector<PackageFile> files = package_files();
   size_t count = 0;
 
-  for (const QueueEntry &entry : package_queue()) {
+  for (const QueueEntry &entry : queue) {
     if (count >= kMaxRows)
       break;
 
     if (entry.target.empty() || entry.target.size() > 1023)
       continue;
 
-    const std::string id = row_id(kQueuePrefix, entry.target, count);
+    const std::string id = hex_id(kQueuePrefix, entry.target);
 
     add_row(doc, list, "button", id, file_name(entry.target),
-            package_status_text(entry), "download");
+            package_summary(find_package(files, entry.target), queue),
+            "download");
 
 #ifdef __PROSPERO__
     pkg_queue_rows.push_back({id, file_name(entry.target), entry.target});
@@ -606,31 +633,15 @@ bool package_element_text(const std::string &id, std::string &text) {
   }
 
   std::string target = package_path(id);
-  const bool queue_row = target.empty();
 
-  if (queue_row)
+  if (target.empty())
     target = queue_target(id);
 
   if (target.empty())
     return false;
 
-  for (const QueueEntry &entry : package_queue()) {
-    if (entry.target != target)
-      continue;
-
-    text = package_status_text(entry);
-    break;
-  }
-
-  if (text.empty() && !queue_row)
-    for (const PackageFile &file : package_files()) {
-      if (file.path != target)
-        continue;
-
-      text = package_summary(file);
-      break;
-    }
-
+  text =
+      package_summary(find_package(package_files(), target), package_queue());
   return true;
 }
 

@@ -18,5 +18,6 @@ along with this program; see the file COPYING. If not, see
 <toolbox>
   <setting_list id="id_pkg_installer" title="Package Installer" detail="From /data/{NAME}/pkgs, /data/pkgs or pkgs on a drive" icon="package">
     <setting_list id="id_pkg_queue" title="Installation Queue" detail="Waiting, installing and completed packages" icon="queue"/>
+    <toggle_switch id="id_config_pkg_overwrite" title="Overwrite Installed Packages" detail="Replaces a game, update or add-on that is already installed" icon="update" console="ps4"/>
   </setting_list>
 </toolbox>

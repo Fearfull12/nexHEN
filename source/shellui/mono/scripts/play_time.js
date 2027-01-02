@@ -19,7 +19,10 @@ along with this program; see the file COPYING. If not, see
 (function (g) {
   var LIST_ROW = "cnt-info-";
   var MARKER = "cnt-info-installed-in";
+  var READY = "isContentDataReady";
   var TITLE_ID = /[A-Z]{4}[0-9]{5}/;
+  var hasOwn = Object.prototype.hasOwnProperty;
+  var seen = false;
 
   function say(text) {
     try {
@@ -180,7 +183,9 @@ along with this program; see the file COPYING. If not, see
     var screen = exported && exported.default;
     var proto = screen && screen.prototype;
 
-    if (!proto || typeof proto.render !== "function" || proto.__nexhenPlayTime)
+    if (!proto || !hasOwn.call(proto, "render") ||
+        typeof proto.render !== "function" ||
+        hasOwn.call(proto, "__nexhenPlayTime"))
       return false;
 
     var render = proto.render;
@@ -189,6 +194,14 @@ along with this program; see the file COPYING. If not, see
       var props = this.props;
       var id = null;
       var tree;
+
+      if (!props || !(READY in props))
+        return render.apply(this, arguments);
+
+      if (!seen) {
+        seen = true;
+        say("information page drawn");
+      }
 
       try {
         id = titleOf(props);
@@ -248,6 +261,13 @@ along with this program; see the file COPYING. If not, see
 
     return wrapped;
   }
+
+  g.__nexhenInfoPage = function () {
+    var NX = g.__nexhen;
+
+    if (NX && NX.watch("default", patch, true))
+      say("watching for the information page");
+  };
 
   var current = g.__d;
 

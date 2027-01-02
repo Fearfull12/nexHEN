@@ -412,7 +412,8 @@ build_elfldr() {
     ptrace_dir="$(cd "${PTRACE_DIR:-$DEPS/lib-ptrace}" && pwd)" || return 1
     make_log="$(mktemp)" || return 1
 
-    if (( FORCE )) && [ -z "${ELFLDR_DIR-}" ]; then
+    if [ -z "${ELFLDR_DIR-}" ] && { (( FORCE )) ||
+        [ -n "$(find "$SDK_DIR" -type f -newer "$elfldr_dir/${1%%:*}" -print -quit 2> /dev/null)" ]; }; then
         rm -rf -- "$elfldr_dir/build/$console"
     fi
 
@@ -462,6 +463,7 @@ fetch_release() {
         grep -oE '"browser_download_url": "[^"]+"' |
         sed 's/.*: "//;s/"$//' |
         grep -E "$asset_re" |
+        sort |
         head -n1)"
 
     if [ -z "$asset_url" ]; then
@@ -507,9 +509,10 @@ prerequisites_ps5() {
     build_elfldr ps5 build/ps5/elfldr_nxg-ps5.elf:elfldr-ps5.elf &&
         build_services ps5 &&
         build_service rnps-dumper Makefile bin/rnps-dumper-ps5.elf &&
-        FORCE=0 fetch_release "$KSTUFF_NG_REPO" kstuff.elf "$ASSET_DIR/kstuff-ng.elf" &&
+        FORCE=0 fetch_release "$KSTUFF_NG_REPO" '/kstuff\.elf$' "$ASSET_DIR/kstuff-ng.elf" &&
+        FORCE=0 fetch_release "$KSTUFF_NG_REPO" '/kstuff(-14xx)?\.elf$' "$ASSET_DIR/kstuff-ng-14xx.elf" &&
         require_assets elfldr-ps5.elf ftpsrv.elf klogsrv.elf websrv.elf shsrv.elf rpcsrv.elf gdbsrv.elf \
-            rnps-dumper.elf kstuff-ng.elf
+            rnps-dumper.elf kstuff-ng.elf kstuff-ng-14xx.elf
 }
 
 fetch_deps || exit 1

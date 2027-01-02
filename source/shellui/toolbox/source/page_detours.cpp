@@ -350,6 +350,9 @@ static std::string storage_folder_page;
 static std::string toolbox_page;
 
 const char *toolbox_refresh_key() {
+  if (toolbox_page == "payloads")
+    return "payloads";
+
   if (toolbox_page == "plugins")
     return "plugins";
 
@@ -457,7 +460,9 @@ uint64_t manifest_stream_detour(uint64_t Instance, MonoString *FileName) {
   plugin_auto_page = plugin_auto_key(resourceName);
   storage_folder_page = storage_folder_key(resourceName);
 
-  if (is_auto_payloads_settings)
+  if (is_payloads_settings)
+    open_page = "payloads";
+  else if (is_auto_payloads_settings)
     open_page = "auto_payloads";
   else if (is_plugins_settings)
     open_page = "plugins";
@@ -589,6 +594,9 @@ uint64_t manifest_stream_detour(uint64_t Instance, MonoString *FileName) {
   if (!open_page.empty())
     served_page_xml[open_page] = new_xml_string;
 
+  if (open_page == "cheats")
+    served_page_xml["patches"] = new_xml_string;
+
   MonoObject *stream = new_mono_xml_from_string(new_xml_string);
 
   return stream ? (uint64_t)stream
@@ -719,7 +727,7 @@ static bool handle_uri_boot_common(MonoString *uri) {
 }
 
 const char *debug_settings_boot_uri() {
-  if (post_11xx)
+  if (split_debug_settings)
     return "pssettings:play?function=debug_settings_old";
 
   return "pssettings:play?mode=settings&function=debug_settings";
@@ -816,7 +824,7 @@ bool boot_helper_old_detour(MonoString *uri, int opt) {
 
 void rescan_storage_for(const std::string &page) {
   if (page == "pkg" || page.starts_with(kPackageSourceFile) ||
-      page == "auto_payloads" || page == "plugins" ||
+      page == "payloads" || page == "auto_payloads" || page == "plugins" ||
       page.starts_with(kPluginAutoFile) || page.starts_with(kStorageFolderFile))
     ipc_send(LIST, {(int32_t)LIST_PKGS, true});
 }

@@ -89,7 +89,7 @@ static const struct {
     {"etaHEN", "etaHEN/PS5_Cheats", "", hen_indexes, std::size(hen_indexes)},
     {"GoldHEN", "GoldHEN/GoldHEN_Cheat_Repository", "", hen_indexes,
      std::size(hen_indexes)},
-    {"OnionHEN", "TeeKay87/HEN-Cheats-Collection", "cheats/", hen_indexes,
+    {"TeeKay87", "TeeKay87/HEN-Cheats-Collection", "cheats/", hen_indexes,
      std::size(hen_indexes)},
     {"shadPS4", "shadps4-emu/ps4_cheats", "", shadps4_indexes,
      std::size(shadps4_indexes)},
@@ -118,16 +118,23 @@ static bool no_game(const std::string &tid) {
 
 #ifdef __PROSPERO__
 
-static void unlock_code(pid_t pid, uintptr_t addr, size_t size) {
-  kernel_mprotect(pid, addr, size, PROT_READ | PROT_WRITE | PROT_EXEC);
-}
-
-static void relock_code(pid_t pid, uintptr_t addr, size_t size) {
-  kernel_mprotect(pid, addr, size, PROT_READ | PROT_EXEC);
-}
+static constexpr patch_result write_refused = PATCH_UNVERIFIED;
 
 static void make_executable(pid_t pid, uintptr_t addr, size_t size) {
-  unlock_code(pid, addr, size);
+  const std::vector<uint8_t> empty(size, 0);
+
+  if (!pt_copyin(pid, empty.data(), addr, size) &&
+      !pt_mprotect(pid, addr, size, PROT_READ))
+    kernel_mprotect(pid, addr, size, PROT_READ | PROT_EXEC);
+}
+
+bool read_game(pid_t pid, uintptr_t addr, std::vector<uint8_t> &bytes) {
+  return !kernel_proc_copyout(pid, addr, bytes.data(), bytes.size());
+}
+
+static bool write_game(pid_t pid, uintptr_t addr,
+                       const std::vector<uint8_t> &bytes) {
+  return !kernel_proc_copyin(pid, bytes.data(), addr, bytes.size());
 }
 
 std::string json_text(const std::string &text) { return text; }
@@ -140,12 +147,19 @@ extern "C" {
 #include "ptrace.h"
 }
 
-static void unlock_code(pid_t, uintptr_t, size_t) {}
-
-static void relock_code(pid_t, uintptr_t, size_t) {}
+static constexpr patch_result write_refused = PATCH_FAILED;
 
 static void make_executable(pid_t pid, uintptr_t addr, size_t size) {
   pt_mprotect(pid, addr, size, PROT_READ | PROT_WRITE | PROT_EXEC);
+}
+
+bool read_game(pid_t pid, uintptr_t addr, std::vector<uint8_t> &bytes) {
+  return !pt_copyout(pid, addr, bytes.data(), bytes.size());
+}
+
+static bool write_game(pid_t pid, uintptr_t addr,
+                       const std::vector<uint8_t> &bytes) {
+  return !pt_copyin(pid, bytes.data(), addr, bytes.size());
 }
 
 std::string json_text(const std::string &text) {
@@ -271,6 +285,13 @@ static std::string field(const json &node, const char *key) {
   return "";
 }
 
+static bool is_library(const std::string &name) {
+  const size_t dot = name.rfind('.');
+
+  return dot != std::string::npos &&
+         (!strcasecmp(&name[dot], ".prx") || !strcasecmp(&name[dot], ".sprx"));
+}
+
 static bool parse_json_cheat(const std::string &text, cheat_file &out) {
   json root = json::parse(json_text(text), nullptr, false);
 
@@ -307,7 +328,10 @@ static bool parse_json_cheat(const std::string &text, cheat_file &out) {
 
     entry.name = field(mod, "name");
     entry.description = field(mod, "description");
-    entry.module = process;
+    entry.module = field(mod, "module_name");
+
+    if (entry.module.empty())
+      entry.module = process;
 
     if (!mod.contains("memory"))
       continue;
@@ -482,6 +506,26 @@ std::string installed_version(const std::string &tid, const char *base) {
   return json_value(read_text_file(meta + "param.json"), "contentVersion");
 }
 
+bool installed_details(const std::string &tid, std::string &content,
+                       std::string &version) {
+  for (const char *base : {"", "external/"}) {
+    const std::string meta =
+        "/system_data/priv/appmeta/" + std::string(base) + tid + "/";
+
+    content = sfo_text(read_text_file(meta + "param.sfo"), "CONTENT_ID");
+
+    if (content.empty())
+      content = json_value(read_text_file(meta + "param.json"), "contentId");
+
+    version = installed_version(tid, base);
+
+    if (!content.empty() || !version.empty())
+      return true;
+  }
+
+  return false;
+}
+
 std::string title_versions() {
   json versions = json::object();
 
@@ -592,8 +636,8 @@ static bool usable_executable(const std::string &name, const std::string &tid,
 
   if (!specific) {
     made_for = declared_process(text, ext);
-    specific =
-        !made_for.empty() && strcasecmp(made_for.c_str(), "eboot.bin") != 0;
+    specific = !made_for.empty() && !is_library(made_for) &&
+               strcasecmp(made_for.c_str(), "eboot.bin") != 0;
   }
 
   return !specific || running.empty() ||
@@ -722,124 +766,25 @@ static uintptr_t target_base = 0;
 
 #ifdef __PROSPERO__
 
-struct proc_vm_map_entry {
-  uintptr_t start;
-  uintptr_t end;
-  uintptr_t size;
-  uintptr_t offset;
-  uint32_t prot;
-  char name[32];
-};
+static bool in_code(uintptr_t addr) {
+  const int protection = kernel_get_vmem_protection(target_pid, addr, 1);
 
-struct proc_vm_maps {
-  std::vector<proc_vm_map_entry> entries;
-};
-
-static proc_vm_maps vm_maps(pid_t pid) {
-  uintptr_t proc = 0;
-
-  kernel_copyout(KERNEL_ADDRESS_ALLPROC, &proc, sizeof(proc));
-
-  if (!proc)
-    return {};
-
-  while (proc) {
-    int cur_pid = 0;
-
-    kernel_copyout(proc + KERNEL_OFFSET_PROC_P_PID, &cur_pid, sizeof(cur_pid));
-
-    if (cur_pid == pid)
-      break;
-
-    uintptr_t next_proc = 0;
-
-    kernel_copyout(proc, &next_proc, sizeof(next_proc));
-    proc = next_proc;
-  }
-
-  if (!proc) {
-    hen_log(WARN, "[Cheats] PID %d is not in the kernel process list",
-            (int)pid);
-    return {};
-  }
-
-  uintptr_t vmspace = 0;
-
-  kernel_copyout(proc + PROC_VMSPACE_OFFSET, &vmspace, sizeof(vmspace));
-
-  if (!vmspace)
-    return {};
-
-  uintptr_t entry = 0;
-
-  kernel_copyout(vmspace + VMSPACE_ROOT_ENTRY, &entry, sizeof(entry));
-
-  uint32_t num_entries = 0;
-
-  kernel_copyout(vmspace + VMSPACE_NUM_ENTRIES, &num_entries,
-                 sizeof(num_entries));
-
-  if (!num_entries || !entry)
-    return {};
-
-  proc_vm_maps maps;
-
-  maps.entries.reserve(num_entries);
-
-  for (uint32_t i = 0; i < num_entries && entry; i++) {
-    proc_vm_map_entry map_entry{};
-
-    kernel_copyout(entry + VMSPACE_ENTRY_START, &map_entry.start,
-                   sizeof(map_entry.start));
-    kernel_copyout(entry + VMSPACE_ENTRY_END, &map_entry.end,
-                   sizeof(map_entry.end));
-    kernel_copyout(entry + VMSPACE_ENTRY_OFFSET, &map_entry.offset,
-                   sizeof(map_entry.offset));
-
-    map_entry.size = map_entry.end - map_entry.start;
-
-    uint16_t prot = 0;
-
-    kernel_copyout(entry + VMSPACE_ENTRY_PROT, &prot, sizeof(prot));
-    map_entry.prot = prot & VMSPACE_PROT_MASK;
-
-    char namebuf[32] = {0};
-
-    kernel_copyout(entry + VMSPACE_ENTRY_NAME, namebuf, sizeof(namebuf));
-
-    bool valid = false;
-
-    for (int j = 0; j < 32 && namebuf[j] != '\0'; j++) {
-      if (namebuf[j] >= 32 && namebuf[j] <= 126) {
-        valid = true;
-        break;
-      }
-    }
-
-    if (valid) {
-      std::strncpy(map_entry.name, namebuf, sizeof(map_entry.name) - 1);
-    } else {
-      snprintf(map_entry.name, sizeof(map_entry.name), "(NoName)%u", i);
-    }
-
-    maps.entries.push_back(map_entry);
-
-    uintptr_t next_entry = 0;
-
-    kernel_copyout(entry + 0x08, &next_entry, sizeof(next_entry));
-
-    if (next_entry == 0 || next_entry == entry)
-      break;
-
-    entry = next_entry;
-  }
-
-  return maps;
+  return protection > 0 && protection & PROT_EXEC;
 }
 
-static proc_vm_maps target_maps;
-
 #endif
+
+static bool find_library(pid_t pid, const std::string &name, uint32_t &handle) {
+  for (const ModuleInfo &module : list_proc_modules(pid)) {
+    if (strcasecmp(module.name, name.c_str()))
+      continue;
+
+    handle = module.handle;
+    return true;
+  }
+
+  return false;
+}
 
 static uintptr_t dynlib_base(const std::string &module) {
   if (target_pid <= 0)
@@ -847,9 +792,8 @@ static uintptr_t dynlib_base(const std::string &module) {
 
   uint32_t handle = 0;
 
-  if (!module.empty() && module != "eboot.bin" &&
-      kernel_dynlib_handle(target_pid, module.c_str(), &handle) != 0)
-    handle = 0;
+  if (is_library(module) && !find_library(target_pid, module, handle))
+    return 0;
 
   intptr_t base = kernel_dynlib_mapbase_addr(target_pid, handle);
 
@@ -868,28 +812,12 @@ static bool refresh_target(const std::string &tid) {
 
   target_pid = running.tid == tid ? running.process_id : -1;
 
-#ifdef __PROSPERO__
-  target_maps.entries.clear();
-#endif
-
   if (target_pid <= 0)
     return false;
 
-#ifdef __PROSPERO__
-  target_maps = vm_maps(target_pid);
-
-  for (const auto &entry : target_maps.entries)
-    if (strstr(entry.name, PS2_MARKER)) {
-      target_ps2 = true;
-      break;
-    }
-#endif
-
-#ifdef __ORBIS__
   uint32_t marker = 0;
 
   target_ps2 = kernel_dynlib_handle(target_pid, PS2_MARKER, &marker) == 0;
-#endif
 
   target_tid = tid;
   target_base = dynlib_base("");
@@ -904,52 +832,48 @@ static uintptr_t module_base(const std::string &module) {
   if (uintptr_t base = dynlib_base(module))
     return base;
 
-#ifdef __PROSPERO__
-  for (const auto &entry : target_maps.entries) {
-    if (!(entry.prot & PROT_EXEC))
-      continue;
-
-    if (module.empty() || strstr(entry.name, module.c_str()))
-      return entry.start;
-  }
-
-  for (const auto &entry : target_maps.entries)
-    if ((entry.prot & PROT_EXEC) && strstr(entry.name, "executable"))
-      return entry.start;
-
-  return target_maps.entries.empty() ? 0 : target_maps.entries.front().start;
-#endif
-
-#ifdef __ORBIS__
-  return target_base;
-#endif
+  return is_library(module) ? 0 : target_base;
 }
 
 patch_result write_patch(pid_t pid, uintptr_t addr,
                          const std::vector<uint8_t> &bytes, bool verify) {
-  unlock_code(pid, addr, bytes.size());
+  std::vector<uint8_t> seen(bytes.size(), 0);
 
-  patch_result result = PATCH_FAILED;
+  if (!write_game(pid, addr, bytes))
+    return write_refused;
 
-  if (pt_copyin(pid, bytes.data(), addr, bytes.size()) == 0) {
-    result = PATCH_DONE;
+  if (verify && (!read_game(pid, addr, seen) || seen != bytes))
+    return PATCH_UNVERIFIED;
 
-    if (verify) {
-      std::vector<uint8_t> seen(bytes.size(), 0);
-
-      if (pt_copyout(pid, addr, seen.data(), seen.size()) != 0 || seen != bytes)
-        result = PATCH_UNVERIFIED;
-    }
-  }
-
-  relock_code(pid, addr, bytes.size());
-
-  return result;
+  return PATCH_DONE;
 }
+
+struct game_hold : Attachment {
+  explicit game_hold(pid_t game)
+      : Attachment(game, game_room(get_process(game))) {
+    if (!held)
+      hen_log(ERROR, "[Cheats] Could not attach to %d: %s", pid,
+              sce_error(errno).c_str());
+  }
+};
 
 static bool make_code_cave(pid_t pid, uintptr_t addr, size_t size) {
   uintptr_t page = addr & ~(uintptr_t)(CHEAT_PAGE_SIZE - 1);
   size_t span = (size + CHEAT_PAGE_SIZE - 1) & ~(size_t)(CHEAT_PAGE_SIZE - 1);
+
+#ifdef __PROSPERO__
+  if (!kernel_get_vmem_entry(pid, target_base))
+    return false;
+
+  for (uintptr_t at = page; at < page + span; at += CHEAT_PAGE_SIZE)
+    if (kernel_get_vmem_entry(pid, at))
+      return false;
+
+  const game_hold hold(pid);
+
+  if (!hold.held)
+    return false;
+#endif
 
   intptr_t mem = pt_mmap(pid, page, span, PROT_READ | PROT_WRITE,
                          MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
@@ -964,6 +888,35 @@ static bool make_code_cave(pid_t pid, uintptr_t addr, size_t size) {
 
   return true;
 }
+
+#ifdef __PROSPERO__
+
+static bool system_module(pid_t pid, const std::string &module) {
+  uint32_t handle = 0;
+  char path[PATH_MAX] = {};
+
+  return is_library(module) && find_library(pid, module, handle) &&
+         !kernel_dynlib_path(pid, handle, path, sizeof(path)) &&
+         !strstr(path, "/app0/");
+}
+
+#endif
+
+static bool blank(const std::vector<uint8_t> &bytes) {
+  return std::all_of(bytes.begin(), bytes.end(),
+                     [](uint8_t byte) { return !byte; });
+}
+
+#ifdef __PROSPERO__
+
+static bool page_loaded(pid_t pid, uintptr_t addr) {
+  std::vector<uint8_t> page(CHEAT_PAGE_SIZE, 0);
+
+  return read_game(pid, addr & ~(uintptr_t)(CHEAT_PAGE_SIZE - 1), page) &&
+         !blank(page);
+}
+
+#endif
 
 static void fix_master_dependent(pid_t pid, uintptr_t base, cheat_entry &entry,
                                  size_t index) {
@@ -985,9 +938,7 @@ static void fix_master_dependent(pid_t pid, uintptr_t base, cheat_entry &entry,
   uintptr_t at = anchor.absolute ? anchor.offset : base + anchor.offset;
   std::vector<uint8_t> window(anchor.on.size(), 0);
 
-  unlock_code(pid, at, window.size());
-  pt_copyout(pid, at, window.data(), window.size());
-  relock_code(pid, at, window.size());
+  read_game(pid, at, window);
 
   auto found = std::search(window.begin(), window.end(), patch.off.begin(),
                            patch.off.end());
@@ -1032,11 +983,22 @@ bool toggle_cheat(size_t index) {
        entry.name.find("Mastercode") != std::string::npos))
     loaded_cheats.master = (int)index;
 
-  if (pt_attach(pid) < 0) {
-    hen_log(ERROR, "[Cheats] Could not attach to %d: %s", pid,
-            sce_error(errno).c_str());
+#ifdef __PROSPERO__
+  if (system_module(pid, entry.module)) {
+    hen_log(FAIL, "[Cheats] %s is for %s, which every app shares; not applied",
+            entry.name.c_str(), entry.module.c_str());
+    notify("%s changes a system library, so it was not applied",
+           entry.name.c_str());
     return false;
   }
+#endif
+
+#ifdef __ORBIS__
+  const game_hold hold(pid);
+
+  if (!hold.held)
+    return false;
+#endif
 
   uintptr_t base = module_base(entry.module);
   bool ps2 = target_ps2;
@@ -1051,8 +1013,8 @@ bool toggle_cheat(size_t index) {
       hen_log(FAIL, "[Cheats] No module base for %s, refusing to patch %s",
               entry.module.empty() ? "the executable" : entry.module.c_str(),
               entry.name.c_str());
-      notify("Could not locate %s in memory", tid.c_str());
-      pt_detach(pid, 0);
+      notify("Could not locate %s in memory",
+             is_library(entry.module) ? entry.module.c_str() : tid.c_str());
 
       return false;
     }
@@ -1068,11 +1030,28 @@ bool toggle_cheat(size_t index) {
     const uintptr_t addr = base + patch.offset;
     std::vector<uint8_t> seen(patch.off.size(), 0);
 
-    unlock_code(pid, addr, seen.size());
-    const bool read = pt_copyout(pid, addr, seen.data(), seen.size()) == 0;
-    relock_code(pid, addr, seen.size());
+    const bool read = read_game(pid, addr, seen);
 
-    if (!read || seen == patch.off || seen == patch.on)
+    if (read && (seen == patch.off || seen == patch.on))
+      continue;
+
+#ifdef __PROSPERO__
+    if (in_code(addr) && (!read || (blank(seen) && !page_loaded(pid, addr)))) {
+      hen_log(WARN, "[Cheats] %s: the code at +0x%llx %s", entry.name.c_str(),
+              (unsigned long long)patch.offset,
+              read ? "is not loaded yet" : "is locked by the console");
+
+      if (read)
+        notify("%s is still loading, try again in a moment", tid.c_str());
+      else
+        notify("This firmware locks the code of %s, so %s was not applied",
+               tid.c_str(), entry.name.c_str());
+
+      return false;
+    }
+#endif
+
+    if (!read || blank(seen) || blank(patch.off))
       continue;
 
     std::string found;
@@ -1090,17 +1069,32 @@ bool toggle_cheat(size_t index) {
             found.c_str());
     notify("%s doesn't match this version of %s, so it was not applied",
            entry.name.c_str(), tid.c_str());
-    pt_detach(pid, 0);
 
     return false;
   }
 
-  for (cheat_patch &patch : entry.patches) {
+  std::vector<cheat_patch *> order;
+
+  for (cheat_patch &patch : entry.patches)
+    order.push_back(&patch);
+
+  std::stable_partition(
+      order.begin(), order.end(), [&](const cheat_patch *patch) {
+        return (blank(patch->off) || patch->off == patch->on) == enable;
+      });
+
+  for (cheat_patch *line : order) {
+    cheat_patch &patch = *line;
     uintptr_t addr =
         (ps2 || patch.absolute) ? patch.offset : base + patch.offset;
     const std::vector<uint8_t> &bytes = enable ? patch.on : patch.off;
+#ifdef __PROSPERO__
+    const bool verify = enable && in_code(addr);
+#else
+    const bool verify = enable;
+#endif
 
-    patch_result result = write_patch(pid, addr, bytes, enable);
+    patch_result result = write_patch(pid, addr, bytes, verify);
 
     if (result == PATCH_DONE)
       continue;
@@ -1117,8 +1111,6 @@ bool toggle_cheat(size_t index) {
     ok = false;
     break;
   }
-
-  pt_detach(pid, 0);
 
   if (ok) {
     entry.enabled = enable;
@@ -1333,7 +1325,7 @@ static void *cheat_download_thread(void *) {
 
   if (everything) {
     tid = "every title";
-    notify("Is downloading every %s cheat", name);
+    notify("Is downloading every cheat from %s", name);
   } else if (no_game(tid)) {
     hen_log(WARN, "[Cheats] Download from %s needs a running game", name);
     notify("Needs a game running to find its cheats");
@@ -1374,7 +1366,7 @@ static void *cheat_download_thread(void *) {
            "network",
            name);
   } else {
-    notify("Found no %s cheats for %s", name, tid.c_str());
+    notify("Found no cheats for %s in %s", tid.c_str(), name);
   }
 
   hen_log(INFO, "[Cheats] Fetched %d file(s) for %s from %s", taken,

@@ -62,6 +62,7 @@ along with this program; see the file COPYING. If not, see
     alignItems: "center"
   };
   var LABEL_SIZE = 24;
+  var HEN_ICON = "/system_ex/vsh_asset/nexHENic.png";
 
   function log(text) {
     if (NX)
@@ -1405,6 +1406,12 @@ along with this program; see the file COPYING. If not, see
 
     wrapped.nexhenLabel = true;
 
+    return replaceCreate(React, wrapped);
+  }
+
+  function replaceCreate(React, wrapped) {
+    var create = React.createElement;
+
     try {
       React.createElement = wrapped;
 
@@ -1413,6 +1420,81 @@ along with this program; see the file COPYING. If not, see
     } catch (e) {}
 
     return React.createElement === wrapped;
+  }
+
+  function isHenButton(element) {
+    var icon = element && element.props && element.props.icon;
+
+    return !!icon && (icon.uri || icon) === HEN_ICON;
+  }
+
+  function henMenu(props) {
+    var React = NX.react();
+    var native = nativeModule();
+    var ui = NX.dllExport("OptionsMenuPS");
+    var view = React.useRef(null);
+    var menu = React.useRef(null);
+    var target = React.useState(null);
+
+    React.useEffect(function () {
+      target[1](native.findNodeHandle(view.current));
+    }, []);
+
+    var unload = React.createElement(ui.MenuListItemPS.Submenu,
+                                     {key: "unload", label: "Unload nexHEN"}, [
+      React.createElement(ui.MenuListItemPS.Button,
+                          {key: "cancel", label: "Cancel"}),
+      React.createElement(ui.MenuListItemPS.Button, {
+        key: "confirm",
+        label: "Unload",
+        onPress: function () {
+          NX.log("home", "unload");
+        }
+      })
+    ]);
+
+    return React.cloneElement.apply(React, [props.view, {
+      ref: view,
+      onOptionsKeyDown: function () {
+        menu.current.open();
+
+        return false;
+      }
+    }].concat(props.view.props.children,
+              React.createElement(ui.OptionsMenuPS, {
+                key: "nexhen-menu",
+                ref: menu,
+                contextItems: [unload],
+                globalItems: [],
+                menuStyle: {menuPosition: "bottom", horizontalAlign: "center"},
+                targetComponent: target[0]
+              })));
+  }
+
+  function withHenMenu(type, made) {
+    var native = nativeModule();
+
+    if (!made || !native || type !== native.View ||
+        ![].concat(made.props.children).some(isHenButton) ||
+        !NX.dllExport("OptionsMenuPS"))
+      return made;
+
+    return NX.react().createElement(henMenu, {key: made.key, view: made});
+  }
+
+  function addHenMenu() {
+    if (!access.haul)
+      return NX.finishElements(function (type, props, made) {
+        return withHenMenu(type, made);
+      });
+
+    var React = NX.react();
+    var create = React && React.createElement;
+
+    return typeof create === "function" &&
+           replaceCreate(React, function (type) {
+             return withHenMenu(type, create.apply(this, arguments));
+           });
   }
 
   function isTileStyle(exports) {
@@ -1850,6 +1932,8 @@ along with this program; see the file COPYING. If not, see
       log("patching the space focus failed: " + e);
     }
   });
+
+  debug("nexHEN button menu " + (addHenMenu() ? "added" : "not added"));
 
   if (access.kind === "haul")
     startHaul();

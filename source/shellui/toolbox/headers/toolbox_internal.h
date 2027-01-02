@@ -89,8 +89,6 @@ XMLElement *begin_settings_doc(XMLDocument &doc, const char *id,
                                const std::string &title);
 std::string print_settings_doc(XMLDocument &doc);
 
-std::string row_id(const char *prefix, const std::string &key, size_t index);
-
 struct row_progress {
   std::string id;
   float fraction;
@@ -100,6 +98,7 @@ struct row_progress {
 std::string human_size(size_t bytes);
 std::vector<std::string> package_row_ids();
 std::vector<row_progress> package_progress();
+std::string package_queue_state();
 std::string running_title_id();
 bool game_running();
 
@@ -127,6 +126,7 @@ void append_plugins(XMLDocument &doc, XMLElement *list);
 void append_title_plugins_link(XMLDocument &doc, XMLElement *list,
                                const std::string &tid);
 bool process_plugin_loaded(int pid, const std::string &name);
+bool lists_processes(const std::string &key);
 
 std::vector<InstalledTitle> read_title_list(bool renamed = true);
 

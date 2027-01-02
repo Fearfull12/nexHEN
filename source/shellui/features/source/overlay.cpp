@@ -331,7 +331,12 @@ enum Reading {
   kRuntime,
   kIp,
   kOrderableCount,
+#ifdef __PROSPERO__
+  kNativeFps = kOrderableCount,
+  kFrameTime,
+#else
   kFrameTime = kOrderableCount,
+#endif
   kFpsMin,
   kFpsAverage,
   kUptime,
@@ -374,6 +379,10 @@ constexpr OverlayItem overlay_items[kReadingCount] = {
      "id_overlay_runtime_value", "Play Time", kSession},
     {SHELLUI_OPTION_IP, "IP", "id_overlay_ip_caption", "id_overlay_ip_value",
      "IP Address", kSession},
+#ifdef __PROSPERO__
+    {SHELLUI_OPTION_FPS, "Native FPS", "id_overlay_native_fps_caption",
+     "id_overlay_native_fps_value", "Native FPS", kPerformance},
+#endif
     {SHELLUI_OPTION_FRAME_TIME, "Frame", "id_overlay_frame_caption",
      "id_overlay_frame_value", "Frame Time", kPerformance},
     {SHELLUI_OPTION_FPS_MIN, "Low", "id_overlay_fps_min_caption",
@@ -415,6 +424,14 @@ constexpr float kWidestLabel = 1600.0f;
 
 struct Sample {
   char value[kReadingCount][kReadingSize];
+
+  bool enabled(size_t row, uint64_t options) const {
+#ifdef __PROSPERO__
+    if (row == kNativeFps && !value[row][0])
+      return false;
+#endif
+    return options & overlay_items[row].bit;
+  }
 };
 
 Sample latest;
@@ -658,10 +675,15 @@ void display_order(unsigned code, unsigned order[kReadingCount]) {
 
   overlay_order_rows(code, base);
 
-  for (unsigned row : base)
+  for (unsigned row : base) {
     order[size++] = row;
+#ifdef __PROSPERO__
+    if (row == kFps)
+      order[size++] = kNativeFps;
+#endif
+  }
 
-  for (unsigned extra = kOrderableCount; extra < kReadingCount; ++extra) {
+  for (unsigned extra = kFrameTime; extra < kReadingCount; ++extra) {
     size_t at = size;
 
     for (size_t j = size; j > 0; --j) {
@@ -679,11 +701,12 @@ void display_order(unsigned code, unsigned order[kReadingCount]) {
   }
 }
 
-unsigned fit_text_size(unsigned wanted, uint64_t options, float screen_height) {
+unsigned fit_text_size(unsigned wanted, uint64_t options, float screen_height,
+                       const Sample &sample) {
   size_t enabled = 0;
 
-  for (const OverlayItem &item : overlay_items)
-    if (options & item.bit)
+  for (size_t i = 0; i < kReadingCount; i++)
+    if (sample.enabled(i, options))
       ++enabled;
 
   if (wanted >= kTextSizes)
@@ -724,6 +747,10 @@ void sample_overlay(time_t now) {
 
   for (char *text : next.value)
     snprintf(text, kReadingSize, "%s", kNoReading);
+
+#ifdef __PROSPERO__
+  next.value[kNativeFps][0] = 0;
+#endif
 
   bool fahrenheit = options & SHELLUI_OPTION_FAHRENHEIT;
   int celsius = 0;
@@ -797,6 +824,7 @@ void sample_overlay(time_t now) {
     static float fps_low;
     static int64_t stats_since;
     static bool stats_reported;
+    static bool reported_native;
 
     if (app != stats_app) {
       stats_app = app;
@@ -805,17 +833,25 @@ void sample_overlay(time_t now) {
       fps_low = 0.0f;
       stats_since = uptime_ms();
       stats_reported = false;
+      reported_native = false;
     }
 
-    float fps = 0.0f;
-    bool read = fps_reading(app, fps);
+    FpsReading reading{};
+    bool read = fps_reading(app, reading);
+    float fps = reading.shown;
     bool measured = read && fps > 0.0f;
+    bool has_native = reading.native > 0.0f;
 
-    if (app > 0 && !stats_reported) {
+    if (app > 0 && (!stats_reported || reported_native != has_native)) {
       if (measured) {
         stats_reported = true;
-        hen_log(INFO, "[FPS] Overlay shows %.1f fps for app %d", fps, app);
-      } else if (uptime_ms() - stats_since >= 15000) {
+        reported_native = has_native;
+        if (has_native)
+          hen_log(INFO, "[FPS] Overlay shows %.1f fps (%.1f native) for app %d",
+                  fps, reading.native, app);
+        else
+          hen_log(INFO, "[FPS] Overlay shows %.1f fps for app %d", fps, app);
+      } else if (!stats_reported && uptime_ms() - stats_since >= 15000) {
         stats_reported = true;
         hen_log(WARN, "[FPS] Overlay has had no FPS reading for app %d in 15 s",
                 app);
@@ -832,9 +868,15 @@ void sample_overlay(time_t now) {
 
     if (options & SHELLUI_OPTION_FPS) {
       if (read)
-        snprintf(next.value[kFps], kReadingSize, "%.2f", fps);
+        snprintf(next.value[kFps], kReadingSize, has_native ? "%.1f" : "%.2f",
+                 fps);
       else
         snprintf(next.value[kFps], kReadingSize, "%s", fps_placeholder());
+
+#ifdef __PROSPERO__
+      if (has_native)
+        snprintf(next.value[kNativeFps], kReadingSize, "%.1f", reading.native);
+#endif
     }
 
     if (measured && (options & SHELLUI_OPTION_FRAME_TIME))
@@ -981,7 +1023,16 @@ void update_game_overlay() {
     }
   }
 
-  settings.text_size = fit_text_size(settings.text_size, options, fit_height);
+  Sample sample{};
+
+  if (__atomic_exchange_n(&sample_busy, 1, __ATOMIC_ACQUIRE))
+    return;
+
+  sample = latest;
+  __atomic_store_n(&sample_busy, 0, __ATOMIC_RELEASE);
+
+  settings.text_size =
+      fit_text_size(settings.text_size, options, fit_height, sample);
 
   if (game_root && built_text_size != settings.text_size &&
       settings.text_size < kTextSizes)
@@ -995,14 +1046,6 @@ void update_game_overlay() {
   }
 
   apply_colors(settings);
-
-  Sample sample{};
-
-  if (__atomic_exchange_n(&sample_busy, 1, __ATOMIC_ACQUIRE))
-    return;
-
-  sample = latest;
-  __atomic_store_n(&sample_busy, 0, __ATOMIC_RELEASE);
 
   size_t count = 0;
   float widths[kReadingCount]{};
@@ -1018,7 +1061,7 @@ void update_game_overlay() {
   bool right = options & SHELLUI_OPTION_RIGHT;
 
   for (size_t i = 0; i < kReadingCount; i++) {
-    bool enabled = options & overlay_items[i].bit;
+    bool enabled = sample.enabled(i, options);
     MonoObject *caption = handle_target(rows[i].caption);
     MonoObject *value = handle_target(rows[i].value);
 

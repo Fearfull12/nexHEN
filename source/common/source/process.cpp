@@ -229,6 +229,7 @@ static std::vector<process_info> query_processes(int what, int arg,
       info.lockname.assign(ki->ki_lockname,
                            strnlen(ki->ki_lockname, sizeof(ki->ki_lockname)));
       info.name.assign(ki->ki_comm, strnlen(ki->ki_comm, sizeof(ki->ki_comm)));
+      info.thread_id = ki->ki_tid;
       info.thread_name.assign(ki->ki_tdname,
                               strnlen(ki->ki_tdname, sizeof(ki->ki_tdname)));
 
@@ -263,6 +264,50 @@ process_info get_process(pid_t pid) {
       return std::move(info);
 
   return {};
+}
+
+std::vector<int32_t> thread_ids(pid_t pid) {
+  std::vector<int32_t> tids;
+
+  if (pid <= 0)
+    return tids;
+
+  for (const process_info &info :
+       query_processes(KERN_PROC_PID | KERN_PROC_INC_THREAD, pid, false))
+    if (info.process_id == pid && info.thread_id > 0)
+      tids.push_back(info.thread_id);
+
+  return tids;
+}
+
+std::vector<process_mapping> process_mappings(pid_t pid) {
+  int mib[] = {CTL_KERN, KERN_PROC, KERN_PROC_VMMAP, pid};
+  std::vector<process_mapping> mappings;
+  size_t size = 0;
+
+  if (pid <= 0 || sysctl(mib, 4, nullptr, &size, nullptr, 0))
+    return mappings;
+
+  size += size / 2;
+
+  std::vector<uint8_t> buffer(size);
+
+  if (sysctl(mib, 4, buffer.data(), &size, nullptr, 0))
+    return mappings;
+
+  for (size_t at = 0; at + offsetof(kinfo_vmentry, kve_path) <= size;) {
+    const auto *entry =
+        reinterpret_cast<const kinfo_vmentry *>(buffer.data() + at);
+
+    if (entry->kve_structsize <= 0)
+      break;
+
+    mappings.push_back({entry->kve_start, entry->kve_end, entry->kve_offset,
+                        entry->kve_protection, entry->kve_type});
+    at += entry->kve_structsize;
+  }
+
+  return mappings;
 }
 
 bool is_stopped(pid_t pid) {

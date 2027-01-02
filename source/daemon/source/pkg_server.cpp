@@ -265,9 +265,12 @@ struct QItem {
   std::chrono::steady_clock::time_point window_start;
   double pct = 0;
   std::string msg;
+  std::string title;
+  std::string version;
 
   bool cancel_req = false;
   bool pause_req = false;
+  bool seen_installed = false;
 };
 
 static std::mutex g_mtx;
@@ -282,6 +285,44 @@ static bool showing_speed(const QItem &it) {
 
 static bool finished_state(QState s) {
   return s == QState::Done || s == QState::Error;
+}
+
+static bool still_installed(const QItem &it) {
+  std::string content, version;
+
+  if (!installed_details(it.title, content, version))
+    return false;
+
+  return it.version.empty() || version.empty() ||
+         version_parts(version) >= version_parts(it.version);
+}
+
+static void drop_uninstalled() {
+  MtxGuard lk(g_mtx);
+
+  for (auto it = g_queue.begin(); it != g_queue.end();) {
+    if (it->state == QState::Done && !it->title.empty()) {
+      if (still_installed(*it)) {
+        it->seen_installed = true;
+      } else if (it->seen_installed) {
+        hen_log(INFO, "[PKG] %s is no longer installed; dropped %s",
+                it->title.c_str(), it->label.c_str());
+        it = g_queue.erase(it);
+        continue;
+      }
+    }
+
+    ++it;
+  }
+}
+
+bool pkg_queue_busy() {
+  MtxGuard lk(g_mtx);
+
+  return upload_threads > 0 ||
+         std::any_of(g_queue.begin(), g_queue.end(), [](const QItem &item) {
+           return !finished_state(item.state);
+         });
 }
 
 static int add_item(const std::string &label, const std::string &target,
@@ -395,6 +436,8 @@ void set_pct(int id, double pct) {
 }
 
 static std::string state_json() {
+  drop_uninstalled();
+
   MtxGuard lk(g_mtx);
   std::string s = "{\"deleteAfter\":";
 
@@ -438,6 +481,8 @@ static std::string status_field(const std::string &s) {
 }
 
 std::string pkg_queue_status() {
+  drop_uninstalled();
+
   MtxGuard lk(g_mtx);
 
   std::string out;
@@ -489,6 +534,7 @@ static bool requeue_locked(QItem &it) {
   it.msg.clear();
   it.cancel_req = false;
   it.pause_req = false;
+  it.seen_installed = false;
 
   return true;
 }
@@ -635,6 +681,34 @@ bool wait_while_paused(int id) {
   return false;
 }
 
+static void identify_item(int id, const std::string &target) {
+  if (remote_target(target))
+    return;
+
+  const std::string content = read_package_content_id(target);
+  const bool addon = sfo_text(read_package_sfo(target), "CATEGORY") == "ac";
+  const std::string version = addon ? "" : read_package_version(target);
+
+  MtxGuard lk(g_mtx);
+
+  if (QItem *it = find_item(id)) {
+    it->title = content.size() == 36 ? content.substr(7, 9) : "";
+    it->version = version;
+  }
+}
+
+static bool confirm_installed(int id) {
+  MtxGuard lk(g_mtx);
+  QItem *it = find_item(id);
+
+  if (!it || it->state != QState::Done || it->title.empty())
+    return true;
+
+  it->seen_installed = still_installed(*it);
+
+  return it->seen_installed;
+}
+
 static void *worker_thread(void *) {
   while (!stopping) {
     int id = -1;
@@ -662,7 +736,12 @@ static void *worker_thread(void *) {
       continue;
     }
 
+    identify_item(id, target);
+
     bool finished = run_install(id, target, label);
+
+    for (int tries = 5; tries && !stopping && !confirm_installed(id); tries--)
+      sleep(1);
 
     if (finished && is_upload && !local.empty() && delete_after_enabled()) {
       remove(local.c_str());
@@ -729,6 +808,8 @@ size_t install_pkgs_in(std::string folder, size_t *found) {
     folder.pop_back();
 
   folder += '/';
+
+  drop_uninstalled();
 
   const std::string list = find_packages(), own = PKGS_DIR;
   size_t seen = 0, queued = 0;

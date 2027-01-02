@@ -36,6 +36,7 @@ along with this program; see the file COPYING. If not, see
 #include "utilities.h"
 
 #include <cmath>
+#include <set>
 #include <sys/syscall.h>
 
 #ifdef __ORBIS__
@@ -865,12 +866,16 @@ void sync_setting_elements() {
 
 uint32_t refresh_manager = 0;
 static std::string refresh_page;
+static bool refresh_live = false;
 static bool refresh_popped = false;
 static int refresh_delay = 0;
 
 static bool page_resource_for(const std::string &page, const char **file,
                               const char **root) {
-  if (page == "auto_payloads") {
+  if (page == "payloads") {
+    *file = "payloads.xml";
+    *root = "id_payloads";
+  } else if (page == "auto_payloads") {
     *file = "auto_payloads.xml";
     *root = "id_auto_payloads";
   } else if (page == "plugins") {
@@ -885,6 +890,9 @@ static bool page_resource_for(const std::string &page, const char **file,
   } else if (page == "cheats") {
     *file = "cheats.xml";
     *root = "id_cheats";
+  } else if (page == "patches") {
+    *file = "cheats.xml";
+    *root = "id_patches";
   } else if (page == "overlay_order") {
     *file = kOverlayOrderFile;
     *root = kOverlayOrderPage;
@@ -924,7 +932,7 @@ static bool page_resource_for(const std::string &page, const char **file,
   return true;
 }
 
-void queue_page_refresh(MonoObject *element, const char *page) {
+void queue_page_refresh(MonoObject *element, const char *page, bool live) {
   MonoClass *klass = find_property_class(element, "UIManager");
 
   if (!klass)
@@ -940,6 +948,7 @@ void queue_page_refresh(MonoObject *element, const char *page) {
 
   refresh_manager = mono_gchandle_new(manager, 1);
   refresh_page = page;
+  refresh_live = live;
   refresh_popped = false;
   refresh_delay = kRefreshQueueDelay;
 }
@@ -950,6 +959,7 @@ static void end_page_refresh() {
 
   refresh_manager = 0;
   refresh_page.clear();
+  refresh_live = false;
   refresh_popped = false;
   refresh_delay = 0;
 }
@@ -961,6 +971,7 @@ struct PageRow {
 };
 
 static bool parse_page_rows(const std::string &xml, std::vector<PageRow> &rows,
+                            const char *nested = nullptr,
                             std::string *title = nullptr) {
   if (xml.empty())
     return false;
@@ -979,6 +990,13 @@ static bool parse_page_rows(const std::string &xml, std::vector<PageRow> &rows,
 
   if (!list)
     return false;
+
+  for (XMLElement *e = list->FirstChildElement("setting_list"); e && nested;
+       e = e->NextSiblingElement("setting_list"))
+    if (e->Attribute("id", nested)) {
+      list = e;
+      break;
+    }
 
   if (title)
     if (const char *text = list->Attribute("title"))
@@ -1006,7 +1024,9 @@ static bool parse_page_rows(const std::string &xml, std::vector<PageRow> &rows,
 }
 
 static bool generate_page_xml(const std::string &page, std::string &xml) {
-  if (page == "auto_payloads")
+  if (page == "payloads")
+    generate_payloads_menu_xml(xml);
+  else if (page == "auto_payloads")
     generate_auto_payloads_xml(xml);
   else if (page == "plugins")
     generate_plugins_xml(xml);
@@ -1016,6 +1036,8 @@ static bool generate_page_xml(const std::string &page, std::string &xml) {
     generate_pkg_queue_xml(xml);
   else if (page == "cheats")
     generate_cheats_xml(xml, cheats_served_shortcut);
+  else if (page == "patches")
+    generate_patches_xml(xml);
   else if (page == "overlay_order")
     xml = overlay_order_xml();
   else if (page == kFolderSortKey)
@@ -1094,115 +1116,159 @@ static MonoObject *make_element_data(const PageRow &row) {
   return data;
 }
 
-static void update_live_row(MonoObject *manager, const PageRow &row) {
+MonoObject *page_element(MonoObject *manager, const std::string &id) {
   MonoClass *get = find_method_class(manager, "GetElement", 1);
 
-  if (!get)
-    return;
+  return get ? Invoke<MonoObject *>(pui_img, get, manager, "GetElement",
+                                    mono_string_new(Root_Domain, id.c_str()))
+             : nullptr;
+}
 
+static bool update_live_row(MonoObject *manager, const PageRow &row) {
   MonoObject *element =
-      Invoke<MonoObject *>(pui_img, get, manager, "GetElement",
-                           mono_string_new(Root_Domain, row.id.c_str()));
-
-  if (!element)
-    return;
-
-  MonoClass *element_class = find_property_class(element, "Data");
-
-  if (!element_class)
-    return;
-
-  MonoObject *data = Get_Property<MonoObject *>(element_class, element, "Data");
+      element_data_class(row.tag) ? page_element(manager, row.id) : nullptr;
+  MonoObject *data =
+      element
+          ? get_property_object(mono_object_get_class(element), element, "Data")
+          : nullptr;
 
   if (!data)
-    return;
+    return false;
+
+  auto same = [&](const char *attr, const char *property) {
+    auto found = row.attrs.find(attr);
+
+    return found == row.attrs.end() ||
+           get_property_value(data, property) == found->second;
+  };
+
+  if (same("title", "Title") && same("second_title", "SecondTitle"))
+    return false;
 
   apply_row_attrs(mono_object_get_class(data), data, row);
 
   if (MonoClass *reset = find_method_class(manager, "ResetMenuItem", 1))
     Invoke<void>(pui_img, reset, manager, "ResetMenuItem",
                  mono_string_new(Root_Domain, row.id.c_str()));
+
+  return true;
 }
 
-static const PageRow *find_row(const std::vector<PageRow> &rows,
-                               const PageRow &want) {
-  for (const PageRow &row : rows)
-    if (row.id == want.id && row.tag == want.tag)
-      return &row;
+static size_t row_position(const std::vector<PageRow> &rows,
+                           const std::string &id) {
+  for (size_t i = 0; i < rows.size(); i++)
+    if (rows[i].id == id)
+      return i;
 
-  return nullptr;
+  return SIZE_MAX;
 }
 
 static void retitle_page(MonoObject *manager, const std::string &title) {
-  MonoClass *manager_class = find_property_class(manager, "CurrentScene");
+  MonoObject *page = get_property_object(mono_object_get_class(manager),
+                                         manager, "CurrentScene");
 
-  if (title.empty() || !manager_class)
+  if (title.empty() || !page || get_property_value(page, "Title") == title)
     return;
 
-  MonoObject *page =
-      Get_Property<MonoObject *>(manager_class, manager, "CurrentScene");
-
-  MonoClass *klass = find_property_class(page, "Title");
-
-  if (!klass)
-    return;
-
-  Set_Property(klass, page, "Title",
-               mono_string_new(Root_Domain, title.c_str()));
+  set_property_value(page, "Title",
+                     mono_string_new(Root_Domain, title.c_str()));
 
   if (MonoClass *reset = find_method_class(page, "ResetHeader", 0))
     Invoke<void>(pui_img, reset, page, "ResetHeader");
 }
 
+static void focus_row(MonoObject *manager, const std::vector<PageRow> &rows,
+                      const std::string &id, size_t position) {
+  MonoClass *focus = find_method_class(manager, "FocusTo", 1);
+  size_t target = row_position(rows, id);
+
+  if (target == SIZE_MAX && position != SIZE_MAX) {
+    for (size_t i = 0; i < rows.size(); i++)
+      if (rows[i].tag != "label" && (target == SIZE_MAX || i <= position))
+        target = i;
+  }
+
+  if (focus && target != SIZE_MAX)
+    Invoke<void>(pui_img, focus, manager, "FocusTo",
+                 mono_string_new(Root_Domain, rows[target].id.c_str()));
+}
+
 static bool refresh_rows_in_place(MonoObject *manager,
                                   const std::string &page) {
+  static std::map<std::string, std::set<std::string>> known_rows;
+  const char *nested = page == "patches" ? "id_patches" : nullptr;
   std::vector<PageRow> old_rows;
   std::vector<PageRow> new_rows;
   std::string fresh;
-  std::string old_title;
-  std::string new_title;
+  std::string title;
 
   auto served = served_page_xml.find(page);
 
   if (served == served_page_xml.end() ||
-      !parse_page_rows(served->second, old_rows, &old_title))
+      !parse_page_rows(served->second, old_rows, nested))
     return false;
 
-  if (!generate_page_xml(page, fresh) ||
-      !parse_page_rows(fresh, new_rows, &new_title))
-    return false;
+  std::set<std::string> &known = known_rows[page];
+  std::set<std::string> shown;
 
-  if (new_title != old_title)
-    retitle_page(manager, new_title);
+  for (const PageRow &row : old_rows)
+    known.insert(row.id);
+
+  for (const std::string &id : known)
+    if (page_element(manager, id))
+      shown.insert(id);
+
+  if (shown.empty() || !generate_page_xml(page, fresh) ||
+      !parse_page_rows(fresh, new_rows, nested, &title))
+    return false;
 
   MonoClass *remove = find_method_class(manager, "RemoveMenuItem", 1);
   MonoClass *add = find_method_class(manager, "AddMenuItem", 2);
+  MonoClass *insert = find_method_class(manager, "InsertMenuItem", 2);
 
   if (!remove || !add)
     return false;
 
-  for (const PageRow &row : old_rows)
-    if (!find_row(new_rows, row))
-      Invoke<void>(pui_img, remove, manager, "RemoveMenuItem",
-                   mono_string_new(Root_Domain, row.id.c_str()));
+  retitle_page(manager, title);
 
-  std::string previous;
+  const std::string focused = focused_item_id();
+  std::vector<std::string> order;
+  std::set<std::string> kept;
   std::string first_kept;
 
-  for (const PageRow &row : new_rows)
-    if (find_row(old_rows, row)) {
-      first_kept = row.id;
-      break;
-    }
-
-  MonoClass *insert = find_method_class(manager, "InsertMenuItem", 2);
+  for (const PageRow &row : old_rows)
+    if (shown.contains(row.id) && row_position(new_rows, row.id) != SIZE_MAX)
+      order.push_back(row.id);
 
   for (const PageRow &row : new_rows) {
-    const PageRow *before = find_row(old_rows, row);
+    auto at = std::find(order.begin(), order.end(), row.id);
 
-    if (before) {
-      if (before->attrs != row.attrs)
-        update_live_row(manager, row);
+    if (at == order.end() ? shown.contains(row.id) : at == order.begin())
+      kept.insert(row.id);
+
+    if (at != order.end())
+      order.erase(at);
+
+    if (first_kept.empty() && kept.contains(row.id))
+      first_kept = row.id;
+  }
+
+  unsigned removed = 0, added = 0, updated = 0;
+
+  for (const std::string &id : shown) {
+    if (kept.contains(id))
+      continue;
+
+    Invoke<void>(pui_img, remove, manager, "RemoveMenuItem",
+                 mono_string_new(Root_Domain, id.c_str()));
+    removed++;
+  }
+
+  std::string previous;
+
+  for (const PageRow &row : new_rows) {
+    if (kept.contains(row.id)) {
+      updated += update_live_row(manager, row);
     } else if (MonoObject *data = make_element_data(row)) {
       if (previous.empty() && !first_kept.empty() && insert)
         Invoke<void>(pui_img, insert, manager, "InsertMenuItem", data,
@@ -1210,48 +1276,27 @@ static bool refresh_rows_in_place(MonoObject *manager,
       else
         Invoke<void>(pui_img, add, manager, "AddMenuItem", data,
                      mono_string_new(Root_Domain, previous.c_str()));
+
+      added++;
+    } else {
+      continue;
     }
 
     previous = row.id;
   }
 
   served_page_xml[page] = fresh;
+  sync_row_values(manager);
 
-  const std::vector<payload_entry> payload_flags = payload_entries();
+  if (removed || added || !pending_focus.empty())
+    focus_row(manager, new_rows,
+              pending_focus.empty() ? focused : pending_focus,
+              row_position(old_rows, focused));
 
-  for (const xml_file_ident &entry : xml_files) {
-    if (!set_value_method || entry.plugin)
-      continue;
+  pending_focus.clear();
 
-    MonoClass *get = find_method_class(manager, "GetElement", 1);
-
-    if (!get)
-      break;
-
-    MonoObject *element =
-        Invoke<MonoObject *>(pui_img, get, manager, "GetElement",
-                             mono_string_new(Root_Domain, entry.ident.c_str()));
-
-    if (!element)
-      continue;
-
-    bool on =
-        entry.auto_load
-            ? entry_auto(payload_flags, entry.file)
-            : path_exists(
-                  (std::string(PAYLOAD_TMP) + entry.file + ".pid").c_str());
-    MonoString *value = mono_string_new(Root_Domain, on ? "1" : "0");
-
-    mono_runtime_invoke(set_value_method, element, (void **)&value, nullptr);
-  }
-
-  if (!pending_focus.empty()) {
-    if (MonoClass *focus = find_method_class(manager, "FocusTo", 1))
-      Invoke<void>(pui_img, focus, manager, "FocusTo",
-                   mono_string_new(Root_Domain, pending_focus.c_str()));
-
-    pending_focus.clear();
-  }
+  hen_log(DEBUG, "[Refresh] %s: %u row(s) added, %u removed, %u changed",
+          page.c_str(), added, removed, updated);
 
   return true;
 }
@@ -1340,6 +1385,14 @@ void run_pending_page_refresh() {
   const char *file = nullptr;
   const char *root = nullptr;
 
+  if (manager && refresh_live &&
+      (refresh_page.empty() || refresh_page == kFolderSortKey)) {
+    sync_row_values(manager);
+    reload_sliders();
+    end_page_refresh();
+    return;
+  }
+
   if (!manager || !page_resource_for(refresh_page, &file, &root)) {
     hen_log(WARN, "[Refresh] Dropped the refresh of %s: %s",
             refresh_page.c_str(),
@@ -1348,13 +1401,16 @@ void run_pending_page_refresh() {
     return;
   }
 
-  if (refresh_rows_in_place(manager, refresh_page)) {
-    if (refresh_page == "cheats")
-      if (MonoObject *page = current_setting_page()) {
-        drop_hint_strip();
-        spawn_hint_strip(page);
-      }
+  const bool refreshed = refresh_rows_in_place(manager, refresh_page);
 
+  if (refreshed) {
+    open_page = refresh_page;
+
+    if (MonoObject *page = current_setting_page())
+      sync_right_hint(page);
+  }
+
+  if (refreshed || refresh_live) {
     end_page_refresh();
     return;
   }

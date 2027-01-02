@@ -31,12 +31,15 @@ The ★ nexHEN Toolbox lives in the system Settings and the quick menu. On PS4 t
 
 ## Pages
 
+A page updates by itself while it is open, for example when a package is added, an install finishes or a payload starts.
+
 - **Package Installer**: every package found, grouped by where it is ([where nexHEN looks](configuration.md#where-nexhen-looks-for-files))
-  - **Install All**: installs every package in that group
-  - Each package: press to install or queue it; its row updates while it installs and shows Queued, Installing with a progress bar, Paused, Installed or Install failed; press a finished one to install it again
+  - **Install All**: installs every package in that group, except the ones nexHEN already installed since it started and that are still on the console
+  - **Overwrite Installed Packages** (PS4): installs over a game, update or add-on that is already installed. The installed copy is removed first, and the game is closed if it is running. Packages installed from a URL are not covered. The PS5 already does this by itself
+  - Each package: press to install or queue it; its row shows the size, title ID, name and version, a progress bar while it installs, and Paused, Installed or Install failed after that; press a finished one to install it again
   - A drive with more than 64 packages gets **Previous Page** and **Next Page** rows, so every package can be picked
   - The address to upload a package or add a link from a browser; uploads show their speed, and packages installed from a URL show their download speed, in the web page and the toolbox Package Queue
-  - **Installation Queue**: waiting, installing and finished packages
+  - **Installation Queue**: waiting, installing and finished packages, each with its title ID, name and version
     - **Clear Queue**: removes every entry and cancels the one installing
     - Each entry: press a failed one to retry it; remove it with Square
 - **Payloads**
@@ -50,11 +53,11 @@ The ★ nexHEN Toolbox lives in the system Settings and the quick menu. On PS4 t
   - **Plugins**: the same page as the game's row in Plugin Autoload. Opened from a game's options menu, this is for that game, running or not
   - **Patches**: the patches for the game's installed version, in the format of illusionyy's [ps-patch-system](https://github.com/illusionyy/ps-patch-system); press one to turn it on or off. It applies the next time the game starts and stays applied in that game until it closes. Turning it off stops it being applied the next time the game starts; it does not undo it in the running game. Opened from a game's options menu, this shows that game's patches, running or not
     - **Download Patches**: the latest patches from the Patch Source, into its own folder in `/data/nexHEN/patches`. Downloading from one source removes the patches downloaded from the other
-    - **Patch Source**: illusionyy ([PS-Game-Patch](https://github.com/illusionyy/PS-Game-Patch)) or [shadPS4](https://github.com/shadps4-emu/ps4_cheats). From illusionyy, the PS4 keeps the PS4 patches and the PS5 keeps the patches for both consoles; shadPS4 has PS4 patches only
+    - **Patch Source**: illusionyy ([PS-Game-Patch](https://github.com/illusionyy/PS-Game-Patch)), [shadPS4](https://github.com/shadps4-emu/ps4_cheats) or, on PS5, [NEO Enabler](https://github.com/gasb07/NeoEnabler). From illusionyy, the PS4 keeps the PS4 patches and the PS5 keeps the patches for both consoles; shadPS4 has PS4 patches only. NEO Enabler has patches that run PS4 games above 1080p: when one that needs PS4 Pro mode is on, the game starts in that mode, for up to 16 games at once. If a game did not start in that mode, those patches are left out and a notification says to start it again. Turn on only one resolution per game, and Extra Memory for PS4 Games too when the patch asks for 8 GiB. Its patches for Prey and Titanfall 2 are not supported
   - **Download Cheats**: shown while a game is running; the latest cheats for that game, saved in a folder for the Cheat Source, such as `/data/nexHEN/cheats/GoldHEN`. Cheats already in any other `cheats` folder, such as `/data/GoldHEN/cheats`, are read too
   - **Download All Cheats**: shown when no game is running; every cheat there is
   - While cheats, patches or an update download, their row shows a progress bar with how much has been downloaded, the speed and the percentage
-  - **Cheat Source**: etaHEN, GoldHEN, OnionHEN (the HEN Cheats Collection) or [shadPS4](https://github.com/shadps4-emu/ps4_cheats). The PS4 skips PS5 titles; the PS5 gets cheats for both consoles
+  - **Cheat Source**: etaHEN, GoldHEN, [TeeKay87](https://github.com/TeeKay87/HEN-Cheats-Collection) or [shadPS4](https://github.com/shadps4-emu/ps4_cheats). The PS4 skips PS5 titles; the PS5 gets cheats for both consoles
 - **Configuration**: [Services](#services), [Game Overlay](#game-overlay), [System](#system), [Date and Time](#date-and-time), [Controller Shortcuts](#controller-shortcuts)
 - **Debug Settings**: the console's own debug settings, behind a one-time warning, with a **nexHEN** section at the top
 - **Update nexHEN**: asks **NIGHTLY** or **RELEASE**, remembers the choice in **Nightly Builds**, then downloads `nexHEN-PS4.elf` or `nexHEN-PS5.elf` from the latest nightly build (through [nightly.link](https://nightly.link)) or the latest GitHub release and loads it only when its version and build are newer than the running one (needs the ELF Loader on)
@@ -80,7 +83,7 @@ A switch for each service in the [service list](features.md#services); each one 
 | Text Size | Small, Medium or Large |
 | Display Order | Which stats come first; reorder with L1 and R1 |
 | Colors | Label Red / Green / Blue, Value Red / Green / Blue, Background Red / Green / Blue and Background Opacity |
-| FPS | Frame rate of the running game |
+| FPS | Frame rate of the running game. On PS5, while FGNG reports added frames, **FPS** includes them and **Native FPS** shows the game's own rate. |
 | Frame Time | How long each frame takes, in milliseconds |
 | Lowest FPS, Average FPS | Lowest and average frame rate since the game opened |
 | Play Time | How long the running game has been open |
@@ -99,7 +102,7 @@ A switch for each service in the [service list](features.md#services); each one 
 
 | Option | What it does |
 | --- | --- |
-| Fan Target | Temperature the fan works to hold, 45 to 95 °C on PS4 and 50 to 95 °C on PS5. A target another app sets is shown here and kept |
+| Fan Target | Temperature the fan works to hold, 45 to 95 °C on PS4 and 50 to 95 °C on PS5. A target another app sets is shown here and kept. If the console does not take a new target, a notification says why |
 | Reset Fan Target | Restores the stock temperature target |
 | Console Info Overlay | Console information on the home screen |
 | Mount USB and External Drives | Makes connected drives available to apps |
@@ -107,8 +110,8 @@ A switch for each service in the [service list](features.md#services); each one 
 | Hide PSN Tiles on Home Screen | PS5: removes PlayStation Plus, PlayStation Store, Welcome, Discover and Live TV on PS5 from the home screen. PS4: removes What's New, PlayStation Store and Live from PlayStation from the home row, Friends, Events, Messages and Party from the top bar, the "Sign in to PlayStation Network" message, Friends, Online Status, Broadcast, Party and Share Play from the quick menu, the account section and Purchased from the Library, and System Software Update, Notifications When Friends Go Online, Saved Data in Online Storage, Auto-Upload and Transfer Data from Another PS4 from Settings |
 | Close Disc Player on Load | Closes the disc player once nexHEN has loaded from it |
 | Eject Disc on Load | Ejects the disc nexHEN was loaded from |
-| 120Hz for PS4 Games | PS5 only: asks the display for 120Hz when a PS4 game starts. A notification says when it is on, once if the display does not support it, and at every start of a game that cannot run at it |
-| Extra Memory for PS4 Games | PS5 only: when on, gives a PS4 game all the extra memory the kernel allows when it starts (about 5.7 GB on 4.03, 256 MB of it as flexible memory); off by default |
+| 120Hz for Games | PS5 only: asks the display for 120Hz when a PS4 or PS5 game starts, so turn it on before opening the game. A notification says when it is on, once if the display does not support it, and at every start of a game that cannot run at it |
+| Extra Memory for PS4 Games | PS5 only: when on, gives a PS4 game all the extra memory the kernel allows when it starts (about 5.2 GB on 4.03, 256 MB of it as flexible memory); off by default |
 | Turn Off Instead of Rest Mode | The console turns off whenever it would go into rest mode, from the power menu or the rest timer. Off by default |
 | Remote Play | Pair a phone, PC or handheld with the console |
 | Debug Menu | Off, Mini Menu or Full Menu of the console's own debug menu |
@@ -118,8 +121,8 @@ A switch for each service in the [service list](features.md#services); each one 
 | Option | What it does |
 | --- | --- |
 | Update Date and Time | Sets the clock now from the chosen source |
-| Update Source | Google (time.google.com), Fake Date (2025/01/01), NTP Pool (pool.ntp.org), Cloudflare (time.cloudflare.com) or Alibaba (ntp.aliyun.com) |
-| Update at Startup | Sets the clock every time nexHEN loads |
+| Update Source | Google (time.google.com), Fake Date (2027/12/31), NTP Pool (pool.ntp.org), Cloudflare (time.cloudflare.com) or Alibaba (ntp.aliyun.com) |
+| Update Automatically | Sets the clock every time nexHEN loads and after the console wakes from rest mode |
 
 ### Controller Shortcuts
 
@@ -143,6 +146,7 @@ The console's own debug settings, behind a one-time warning. A **nexHEN** sectio
 | Debug Logs | Writes detailed debug lines to the logs; off keeps the logs short. On by default |
 | Nightly Builds | Updates install the latest nightly build instead of the latest release. **Update nexHEN** turns it on or off to match the channel you pick. Off by default |
 | Auto Update | The first time nexHEN loads after a boot, a newer build of the chosen channel is downloaded and installed; off only shows a notification. On by default |
+| Keep kstuff Updated | **PS5:** turning it on downloads the newest kstuff-ng build, and nexHEN looks for a newer one the first time it loads after a boot. A new build is used from the next restart. Off uses your own kstuff, or the built-in one. Off by default |
 | Disable Rest Mode Support | When the console wakes from rest, nexHEN unloads: ShellUI is left stock and the daemon exits. Off by default |
 | Dump System UI Bundles | **PS5:** runs [rnps-dumper](https://github.com/ps-payload-dev/rnps-dumper), which decrypts every system UI bundle to `/data/rnps_dumps/`; a notification says when it is done |
 | Log Registry Reads | **PS5:** logs every registry key ShellUI reads; off again the next time nexHEN loads |

@@ -439,6 +439,61 @@ static pid_t abandon(pid_t pid, void *stack, int queue, bool created) {
   return -1;
 }
 
+enum class StartPoint { AfterFirstCall, BeforeMain };
+
+static intptr_t find_start_point(pid_t pid, unsigned handle,
+                                 StartPoint wanted) {
+  static const uint8_t exit_with_result[] = {0x89, 0xc7, 0xe8};
+  constexpr size_t kCall = 5;
+  const intptr_t entry = kernel_dynlib_entry_addr(pid, handle);
+  const intptr_t page = entry & ~(intptr_t)(PAGE_SIZE - 1);
+  dynlib_obj_t module{};
+  uint8_t code[256];
+
+  if (!entry || kernel_dynlib_obj(pid, handle, &module) ||
+      kernel_mprotect(pid, page, entry + sizeof(code) - page,
+                      PROT_READ | PROT_WRITE | PROT_EXEC) ||
+      pt_copyout(pid, entry, code, sizeof(code))) {
+    hen_log(ERROR, "[Payload] Spawn: pid %d has no readable entry in module %u",
+            (int)pid, handle);
+    return 0;
+  }
+
+  for (size_t i = 0; i + kCall + sizeof(exit_with_result) <= sizeof(code);
+       ++i) {
+    int32_t distance = 0;
+
+    if (code[i] != 0xe8)
+      continue;
+
+    memcpy(&distance, code + i + 1, sizeof(distance));
+
+    const uint64_t target = entry + i + kCall + distance;
+
+    if (target < module.mapbase || target >= module.mapbase + module.mapsize)
+      continue;
+
+    if (wanted == StartPoint::AfterFirstCall)
+      return entry + i + kCall;
+
+    if (!memcmp(code + i + kCall, exit_with_result, sizeof(exit_with_result)))
+      return entry + i;
+  }
+
+  std::string bytes;
+  char text[4];
+
+  for (size_t i = 0; i < 96; ++i) {
+    snprintf(text, sizeof(text), "%02x ", code[i]);
+    bytes += text;
+  }
+
+  hen_log(ERROR, "[Payload] Spawn: module %u starts in an unknown way: %s",
+          handle, bytes.c_str());
+
+  return 0;
+}
+
 pid_t spawn_payload(char *argv[], uint8_t *start, size_t size) {
   if (elfldr_sanity_check(start, size)) {
     hen_log(FAIL, "[Payload] Spawn refused: %zu bytes are not a loadable ELF",
@@ -486,36 +541,25 @@ pid_t spawn_payload(char *argv[], uint8_t *start, size_t size) {
   munmap(stack, PAGE_SIZE);
   close(queue);
 
-  const intptr_t libkernel_entry = kernel_dynlib_entry_addr(pid, 1);
-  const intptr_t main_entry = kernel_dynlib_entry_addr(pid, 0);
+  const intptr_t libkernel_ready =
+      find_start_point(pid, 1, StartPoint::AfterFirstCall);
+  const intptr_t main_call = find_start_point(pid, 0, StartPoint::BeforeMain);
 
-  if (!libkernel_entry || !main_entry) {
-    hen_log(ERROR,
-            "[Payload] Spawn: pid %d has no entry addresses (libkernel 0x%llx, "
-            "main 0x%llx)",
-            (int)pid, (unsigned long long)libkernel_entry,
-            (unsigned long long)main_entry);
+  if (!libkernel_ready || !main_call)
     return abandon(pid, nullptr, -1, true);
-  }
 
-  const bool modern = kernel_get_fw_version() >= 0x14000000;
-
-  if (pt_breakat(pid, libkernel_entry + 15)) {
+  if (pt_breakat(pid, libkernel_ready)) {
     hen_log(ERROR,
-            "[Payload] Spawn: pid %d did not stop at the libkernel entry "
-            "0x%llx",
-            (int)pid, (unsigned long long)libkernel_entry);
+            "[Payload] Spawn: pid %d did not stop in libkernel at 0x%llx",
+            (int)pid, (unsigned long long)libkernel_ready);
     return abandon(pid, nullptr, -1, true);
   }
 
   elfldr_set_heap_size(pid, -1);
 
-  if (pt_breakat(pid, main_entry + (modern ? 63 : 58))) {
-    hen_log(ERROR,
-            "[Payload] Spawn: pid %d did not stop at the main entry 0x%llx+%d "
-            "(firmware 0x%08x)",
-            (int)pid, (unsigned long long)main_entry, modern ? 63 : 58,
-            (unsigned)kernel_get_fw_version());
+  if (pt_breakat(pid, main_call)) {
+    hen_log(ERROR, "[Payload] Spawn: pid %d did not stop before main at 0x%llx",
+            (int)pid, (unsigned long long)main_call);
     return abandon(pid, nullptr, -1, true);
   }
 

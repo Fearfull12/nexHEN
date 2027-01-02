@@ -26,6 +26,7 @@ along with this program; see the file COPYING. If not, see
 
 #include "errors.h"
 #include "log.h"
+#include "process.h"
 #include "system.h"
 #include "system_includes.h"
 
@@ -37,6 +38,8 @@ along with this program; see the file COPYING. If not, see
 namespace {
 
 constexpr uint64_t kSuperpage = 0x200000;
+constexpr uint64_t kDataSegment = 1;
+constexpr char kLoadedLibrary[] = "libkernel_sys.sprx";
 
 constexpr size_t kVnodePager = 2;
 constexpr size_t kSelfPager = 7;
@@ -146,10 +149,39 @@ bool pager_ready() {
   return pager_table;
 }
 
+bool offsets_follow_addresses() {
+  dynlib_obj_t library{};
+  uint32_t handle = 0;
+
+  if (kernel_dynlib_handle(getpid(), kLoadedLibrary, &handle) ||
+      kernel_dynlib_obj(getpid(), handle, &library))
+    return true;
+
+  const uint64_t start = library.mapbase;
+
+  for (const process_mapping &mapping : process_mappings(getpid()))
+    if (mapping.start >= start && mapping.start < start + library.mapsize &&
+        mapping.offset >> 32 == kDataSegment) {
+      const bool follows = mapping.offset & (kSuperpage - 1);
+
+      hen_log(INFO, "[Decrypt] The console maps %s+0x%lx from offset 0x%lx",
+              kLoadedLibrary, (unsigned long)(mapping.start - start),
+              (unsigned long)mapping.offset);
+
+      return follows;
+    }
+
+  hen_log(WARN, "[Decrypt] The console's own mapping of %s was not found",
+          kLoadedLibrary);
+
+  return true;
+}
+
 void *map_segment(int fd, const Elf64_Phdr &phdr, int index) {
+  static const bool follow = offsets_follow_addresses();
   uint64_t offset = (uint64_t)index << 32;
 
-  if ((kernel_get_fw_version() >> 16) >= 0x900)
+  if (follow)
     offset |= (phdr.p_vaddr & ~(phdr.p_align - 1)) & (kSuperpage - 1);
 
   uintptr_t slot = pager_table + kVnodePager * sizeof(uint64_t);

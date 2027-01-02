@@ -521,6 +521,11 @@ void generate_cheats_xml(std::string &xml_string, bool shortcut) {
              cheat_page_title().c_str());
 }
 
+void generate_patches_xml(std::string &xml_string) {
+  build_page(xml_string, "id_patches", "id_patches",
+             item_for("id_patches").title);
+}
+
 void generate_config_xml(std::string &xml_string) {
   reset_rows();
   build_page(xml_string, "id_config", "id_config", item_for("id_config").title);

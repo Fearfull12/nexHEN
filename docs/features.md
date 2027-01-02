@@ -44,11 +44,12 @@ Everything works on both consoles unless it is marked **PS4** or **PS5**. Every 
 nexHEN speaks the same language as the HENs you already use, so your tools keep working:
 
 - **PS5**: loading nexHEN over etaHEN, PIZZA-HEN or onionHEN takes their place, with no reboot.
-- Homebrew that asks etaHEN to jailbreak it over port 9028 gets the same answer from nexHEN.
+- Homebrew that asks etaHEN to jailbreak it over port 9028 gets the same answer from nexHEN. nexHEN has its own commands on that port too; see [IPC commands](ipc.md).
 - **PS5**: apps that send packages to etaHEN's installer on port 9090 send them to nexHEN unchanged. **PS4**: the installer is on 12800, and the BIN loader on 9090 as with GoldHEN.
 - The Discord RPC server uses etaHEN's protocol, so the same PC client works, now for PS4 games too.
 - `plugins.ini` keeps the familiar `[DEFAULT]`, title ID and `?autoload` layout, and GoldHEN-style plugins get their `plugin_load` and `plugin_unload` calls.
-- Cheats come from your pick of etaHEN's, GoldHEN's or OnionHEN's cheat repositories.
+- Plugins built with the GoldHEN SDK can use its calls (syscall 500) for log messages, jailbreak, game info, game memory and loading modules. **PS5**: this covers the plugins nexHEN loads.
+- Cheats come from your pick of etaHEN's, GoldHEN's, TeeKay87's or shadPS4's cheat repositories.
 - Game patches use the same XML files as GoldHEN and ps-patch-system, and the older JSON and YML patch files still work.
 - Payloads, plugins and packages you already have from another HEN are found where they are, such as `/data/GoldHEN/plugins` or `/data/etaHEN/payloads` ([where nexHEN looks](configuration.md#where-nexhen-looks-for-files)).
 
@@ -67,10 +68,11 @@ nexHEN speaks the same language as the HENs you already use, so your tools keep 
 - Title IDs on each game tile.
 - Console Info Overlay on the home screen: model, serial number, operation mode and more.
 - A game's options menu gains **★ Cheats & Patches**, **★ Rename**, **★ Delete Update** and **Go to Game Hub**.
-- Rename any game. **PS5**: the new name shows on the home screen, in the game's hub, the Game Library, folders and the game's Information page. **PS4**: it shows on the home screen, in the Library, the game's Information page and the toolbox.
+- Rename any game. **PS5**: the new name shows on the home screen, in the game's hub, the Game Library, folders, the game's Information page and the error screen after a crash. **PS4**: it shows on the home screen, in the Library, the game's Information page and the toolbox.
 - Play time for every game, in the first row of its Information page. That page also shows the installed version, update included. **PS4**: its size is the size of the installed files.
 - **PS5**: home folders. Use **Add to New Folder** or **Add to Existing Folder** from a game's options, then **Edit**, **Rename** or **Delete Folder** from the folder's own options. Uninstalled games leave their folder by themselves.
 - **PS5**: a **Folder Default** sort in the library, and library search on firmware without a native one, keeping the stock sort and filter.
+- **PS5**: press Options on the nexHEN button to unload nexHEN and go back to the stock home screen.
 
 ## Game overlay
 
@@ -92,6 +94,9 @@ nexHEN speaks the same language as the HENs you already use, so your tools keep 
 - Cheats and master codes for the running game, from the toolbox, a game's options menu or a shortcut.
 - Download the latest cheats for the running game, or every cheat at once.
 - Game patches are applied before any plugin loads when the game starts and stay applied in that game until it closes. Turning a patch off stops it being applied the next time the game starts; it does not undo it in the running game. Turn them on for any installed game from its options menu, and download the latest patches from the toolbox.
+- **PS5 on 14.00 and later**: the console can lock the code of PS5 games. Cheats and patches for a locked game are refused with a notification.
+- **PS5**: NEO Enabler patches, which run PS4 games above 1080p. nexHEN starts a game in PS4 Pro mode by itself when one of its patches needs it.
+- **PS5**: 4K or 1440p output for PS4 games with a patch turned on, without PS4 Pro mode, for patches made for the normal PS4 such as shadPS4's.
 
 ## Package installer
 
@@ -115,7 +120,9 @@ Turn each one on or off in **Configuration > Services**; defaults are in [config
 | Debug Server ([gdbsrv-nxg](https://github.com/ps-payload-dev/gdbsrv-nxg)) | 2159 |
 | Discord RPC Server ([rpcsrv](https://github.com/ps-payload-dev/rpcsrv)) | 8000 |
 
-**PS5**: kstuff-ng is bundled and loaded with nexHEN. To use another kstuff build, put it at `/data/nexHEN/assets/services/kstuff.elf`.
+**PS5**: kstuff-ng is bundled and loaded with nexHEN. It has one build for 13.60 and below and one for 14.00 and up, and nexHEN picks the right one for your firmware. To use another kstuff build, put it at `/data/nexHEN/assets/services/kstuff.elf`.
+
+To always have the newest kstuff-ng, turn on **Keep kstuff Updated** in **Debug Settings > nexHEN**. nexHEN then downloads the latest build, which can be newer than the last release, and uses it from the next restart instead of your own or the built-in one. Your own file is not changed, and turning the switch off goes back to it. If the console crashes while a downloaded build is loading, the next boot doesn't use that build.
 
 > [!IMPORTANT]
 > Each service is its own project. Report a problem with a service in that service's repository, linked above, unless you are sure nexHEN causes it; those go to the [nexHEN issues](https://github.com/ItsJokerZz/nexHEN/issues/new/choose). Never report them to John Törnblom or the ps4-payload-dev and ps5-payload-dev projects.
@@ -125,7 +132,7 @@ Turn each one on or off in **Configuration > Services**; defaults are in [config
 - Fan target, which keeps a target set by another app.
 - USB and external drives inside apps and games.
 - Close the disc player or eject the disc nexHEN was loaded from.
-- **PS5**: 120Hz output for PS4 games, on any firmware.
+- **PS5**: 120Hz output for PS4 and PS5 games, on any firmware.
 - **PS5**: Extra Memory for PS4 Games, which gives a PS4 game more direct and flexible memory when it starts.
 - Detailed debug logging, which can be turned off to keep the logs short.
 - Clock sync.

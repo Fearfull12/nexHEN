@@ -38,19 +38,24 @@ along with this program; see the file COPYING. If not, see
 namespace {
 
 const struct {
-  const char *name, *url, *folder;
-  bool by_title;
+  const char *name, *url, *folder, *archive;
 } patch_sources[] = {
     {"illusionyy",
      "https://github.com/illusionyy/PS-Game-Patch/releases/latest/download/"
      "patch1.zip",
-     "illusionyy/", true},
+     "illusionyy/", nullptr},
     {"shadPS4", "https://github.com/shadps4-emu/ps4_cheats/archive/HEAD.zip",
-     "shadPS4/", false},
+     "shadPS4/", "PATCHES/"},
+    {"NEO Enabler", "https://github.com/gasb07/NeoEnabler/archive/HEAD.zip",
+     "NeoEnabler/", "xml/"},
 };
 
 static_assert(std::size(patch_sources) == SHELLUI_PATCH_SOURCES,
               "Patch sources must match the toolbox list");
+
+constexpr int kNeoEnablerSource = 2;
+
+constexpr uint32_t kProModeAttribute = 0x800000;
 
 int download_source = 0;
 
@@ -61,7 +66,8 @@ struct patch_line {
 };
 
 struct game_patch {
-  std::string key, title, name, note, author, app_ver, app_elf, image_base;
+  std::string key, title, name, note, author, app_ver, app_elf, image_base,
+      needs;
   std::vector<std::string> ids;
   std::vector<patch_line> lines;
 };
@@ -70,12 +76,15 @@ struct patch_target {
   pid_t pid;
   uintptr_t base;
   size_t size;
+  uintptr_t busy;
+  uintptr_t busy_end;
 };
 
 std::mutex patch_lock;
 std::map<std::string, std::string> enabled_patches;
 bool state_loaded = false;
 std::atomic_bool download_running{false};
+std::atomic_uint patch_revision{1};
 
 std::string attribute(const XMLElement *element, const char *name) {
   const char *value = element->Attribute(name);
@@ -172,6 +181,7 @@ void read_xml_patches(const std::string &path, const std::string &text,
     patch.app_ver = attribute(meta, "AppVer");
     patch.app_elf = attribute(meta, "AppElf");
     patch.image_base = attribute(meta, "ImageBase");
+    patch.needs = lower(attribute(meta, "NeoRequires"));
     patch.ids = title_ids;
 
     const XMLElement *list = meta->FirstChildElement("PatchList");
@@ -429,6 +439,23 @@ void read_patch_file(const std::string &path, const std::string &ext,
     read_xml_patches(path, text, tid, named, out);
 }
 
+int patch_source(const std::string &path) {
+  for (int s = 0; s < (int)std::size(patch_sources); ++s)
+    if (path.starts_with(std::string(PATCHES_DIRECTORY) +
+                         patch_sources[s].folder))
+      return s;
+
+  return -1;
+}
+
+bool neo_enabler_file(int from, const std::string &stem) {
+  if (from >= 0)
+    return from == kNeoEnablerSource;
+
+  return stem.size() > 10 && stem[stem.size() - 10] == '_' &&
+         valid_title_id(stem.substr(stem.size() - 9));
+}
+
 std::vector<game_patch> game_patches(const std::string &tid) {
   std::vector<game_patch> patches;
 
@@ -438,15 +465,9 @@ std::vector<game_patch> game_patches(const std::string &tid) {
   const int source = config_integer("patches.source");
 
   for (const std::string &path : storage_files("patches", 1)) {
-    bool other_source = false;
+    const int from = patch_source(path);
 
-    for (int s = 0; s < (int)std::size(patch_sources); ++s)
-      if (s != source &&
-          path.rfind(std::string(PATCHES_DIRECTORY) + patch_sources[s].folder,
-                     0) == 0)
-        other_source = true;
-
-    if (other_source)
+    if (from >= 0 && from != source)
       continue;
 
     const std::string name = path.substr(path.rfind('/') + 1);
@@ -463,7 +484,13 @@ std::vector<game_patch> game_patches(const std::string &tid) {
     if (!named && valid_title_id(stem))
       continue;
 
+    const size_t known = patches.size();
+
     read_patch_file(path, ext, tid, named, patches);
+
+    if (!neo_enabler_file(from, stem))
+      for (size_t i = known; i < patches.size(); ++i)
+        patches[i].needs.clear();
   }
 
   return patches;
@@ -699,14 +726,18 @@ bool write_process(pid_t pid, uintptr_t address,
 uintptr_t find_in_module(const patch_target &target,
                          const std::vector<int> &pattern) {
   constexpr size_t chunk = 0x10000;
-  std::vector<uint8_t> buffer(chunk + pattern.size());
+  std::vector<uint8_t> buffer;
 
   for (size_t offset = 0; offset < target.size; offset += chunk) {
     const size_t wanted =
         std::min(chunk + pattern.size() - 1, target.size - offset);
 
-    if (wanted < pattern.size() ||
-        pt_copyout(target.pid, target.base + offset, buffer.data(), wanted))
+    if (wanted < pattern.size())
+      continue;
+
+    buffer.resize(wanted);
+
+    if (!read_game(target.pid, target.base + offset, buffer))
       continue;
 
     for (size_t at = 0; at + pattern.size() <= wanted; ++at) {
@@ -717,12 +748,20 @@ uintptr_t find_in_module(const patch_target &target,
               buffer[at + matched] == (uint8_t)pattern[matched]))
         ++matched;
 
-      if (matched == pattern.size())
-        return target.base + offset + at;
+      const uintptr_t found = target.base + offset + at;
+
+      if (matched == pattern.size() &&
+          (found >= target.busy_end || found + matched <= target.busy))
+        return found;
     }
   }
 
   return 0;
+}
+
+bool needs_pro_mode(const game_patch &patch) {
+  return ("," + patch.needs + ",").find(",pro,") != std::string::npos &&
+         !lower(patch.app_elf).ends_with(".prx");
 }
 
 const char *apply_line(const patch_target &target, const game_patch &patch,
@@ -826,6 +865,11 @@ const char *apply_line(const patch_target &target, const game_patch &patch,
   if (bytes.empty())
     return "its value is empty";
 
+  std::vector<uint8_t> seen(bytes.size(), 0);
+
+  if (!read_game(target.pid, address, seen))
+    return "the game's memory could not be read there";
+
   return write_process(target.pid, address, bytes)
              ? nullptr
              : "the game's memory could not be written";
@@ -833,8 +877,16 @@ const char *apply_line(const patch_target &target, const game_patch &patch,
 
 }
 
-static bool zip_entry(const std::string &zip, size_t header, std::string &name,
-                      std::string &data) {
+static constexpr size_t kUnzipChunk = 0x10000;
+
+struct zip_item {
+  std::string_view packed;
+  uint32_t method = 0;
+  uint32_t size = 0;
+};
+
+static bool zip_entry(std::string_view zip, size_t header, std::string &name,
+                      zip_item &item) {
   auto u16 = [&](size_t at) {
     return (uint32_t)(uint8_t)zip[at] | (uint32_t)(uint8_t)zip[at + 1] << 8;
   };
@@ -843,9 +895,11 @@ static bool zip_entry(const std::string &zip, size_t header, std::string &name,
   if (header + 46 > zip.size() || u32(header) != 0x02014b50)
     return false;
 
-  const uint32_t method = u16(header + 10), packed = u32(header + 20),
-                 size = u32(header + 24), name_length = u16(header + 28);
+  const uint32_t packed = u32(header + 20), name_length = u16(header + 28);
   const size_t local = u32(header + 42);
+
+  item.method = u16(header + 10);
+  item.size = u32(header + 24);
 
   if (header + 46 + name_length > zip.size() || local + 30 > zip.size())
     return false;
@@ -857,36 +911,50 @@ static bool zip_entry(const std::string &zip, size_t header, std::string &name,
   if (start + packed > zip.size())
     return false;
 
-  if (method == 0) {
-    data = zip.substr(start, packed);
-    return true;
-  }
+  item.packed = zip.substr(start, packed);
 
-  if (method != 8)
+  return true;
+}
+
+static bool
+unpack_entry(const zip_item &item,
+             const std::function<bool(const char *, size_t)> &write) {
+  if (item.method == 0)
+    return write(item.packed.data(), item.packed.size());
+
+  if (item.method != 8)
     return false;
-
-  data.assign(size, '\0');
 
   z_stream stream{};
 
   if (inflateInit2(&stream, -MAX_WBITS) != Z_OK)
     return false;
 
-  stream.next_in = (Bytef *)zip.data() + start;
-  stream.avail_in = packed;
-  stream.next_out = (Bytef *)data.data();
-  stream.avail_out = size;
+  std::vector<char> chunk(std::clamp<size_t>(item.size, 1, kUnzipChunk));
+  int result = Z_OK;
 
-  const int result = inflate(&stream, Z_FINISH);
+  stream.next_in = (Bytef *)item.packed.data();
+  stream.avail_in = item.packed.size();
+
+  while (result == Z_OK) {
+    stream.next_out = (Bytef *)chunk.data();
+    stream.avail_out = chunk.size();
+    result = inflate(&stream, Z_NO_FLUSH);
+
+    const size_t count = chunk.size() - stream.avail_out;
+
+    if (count && !write(chunk.data(), count))
+      result = Z_ERRNO;
+  }
 
   inflateEnd(&stream);
 
-  return result == Z_STREAM_END && stream.total_out == size;
+  return result == Z_STREAM_END && stream.total_out == item.size;
 }
 
-int each_zip_entry(const std::string &zip,
-                   const std::function<void(const std::string &,
-                                            const std::string &)> &visit) {
+static int walk_zip(
+    std::string_view zip,
+    const std::function<bool(const std::string &, const zip_item &)> &visit) {
   auto u16 = [&](size_t at) {
     return (uint32_t)(uint8_t)zip[at] | (uint32_t)(uint8_t)zip[at + 1] << 8;
   };
@@ -905,7 +973,8 @@ int each_zip_entry(const std::string &zip,
   int seen = 0;
 
   for (uint32_t i = 0; i < count; ++i) {
-    std::string name, data;
+    std::string name;
+    zip_item item;
 
     if (header + 46 > zip.size())
       break;
@@ -913,16 +982,68 @@ int each_zip_entry(const std::string &zip,
     const size_t next =
         header + 46 + u16(header + 28) + u16(header + 30) + u16(header + 32);
 
-    if (zip_entry(zip, header, name, data)) {
-      visit(name, data);
+    if (zip_entry(zip, header, name, item) && visit(name, item))
       ++seen;
-    }
 
     unpack_progress(i + 1, count);
     header = next;
   }
 
   return seen;
+}
+
+int each_zip_entry(std::string_view zip,
+                   const std::function<void(const std::string &,
+                                            const std::string &)> &visit) {
+  return walk_zip(zip, [&](const std::string &name, const zip_item &item) {
+    std::string data;
+
+    data.reserve(item.size);
+
+    if (!unpack_entry(item, [&](const char *bytes, size_t count) {
+          data.append(bytes, count);
+          return true;
+        }))
+      return false;
+
+    visit(name, data);
+
+    return true;
+  });
+}
+
+bool unzip_file(std::string_view zip, const std::string &wanted,
+                const char *path) {
+  const std::string temporary = std::string(path) + ".tmp";
+  bool saved = false;
+
+  walk_zip(zip, [&](const std::string &name, const zip_item &item) {
+    if (saved || name != wanted)
+      return false;
+
+    const int fd = open(temporary.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
+
+    if (fd < 0)
+      return false;
+
+    saved = unpack_entry(item,
+                         [&](const char *bytes, size_t count) {
+                           return write_all(fd, bytes, count);
+                         }) &&
+            !fsync(fd);
+
+    if (close(fd))
+      saved = false;
+
+    return saved;
+  });
+
+  if (saved && !rename(temporary.c_str(), path))
+    return true;
+
+  unlink(temporary.c_str());
+
+  return false;
 }
 
 namespace {
@@ -932,11 +1053,10 @@ int unpack_patches(const std::string &zip, int source) {
                                         "patches/xml_prospero/"
 #endif
   };
-  static const char *const game_folders[] = {"PATCHES/"};
-  const bool by_title = patch_sources[source].by_title;
-  const char *const *prefixes = by_title ? folders : game_folders;
-  const size_t prefix_count =
-      by_title ? std::size(folders) : std::size(game_folders);
+  const char *const archive = patch_sources[source].archive;
+  const bool by_title = !archive;
+  const char *const *prefixes = by_title ? folders : &archive;
+  const size_t prefix_count = by_title ? std::size(folders) : 1;
   const std::string target =
       std::string(PATCHES_DIRECTORY) + patch_sources[source].folder;
   int written = 0;
@@ -1017,6 +1137,7 @@ void *patch_download_thread(void *) {
   }
 
   end_progress();
+  ++patch_revision;
 
   if (written > 0) {
     for (const auto &other : patch_sources)
@@ -1098,6 +1219,7 @@ bool set_patch(const std::string &request, bool enabled) {
       enabled_patches.erase(key);
 
     save_state();
+    ++patch_revision;
     hen_log(INFO, "[Patches] %s %s for %s", enabled ? "Enabled" : "Disabled",
             patch.name.c_str(), tid.c_str());
 
@@ -1146,7 +1268,51 @@ bool patches_wanted(const std::string &tid) {
   return false;
 }
 
-void apply_patches(const process_info &game) {
+std::vector<std::string> pro_mode_titles() {
+  static std::map<std::string, std::vector<game_patch>> patches;
+  static unsigned seen = 0;
+  static int seen_source = -1;
+  const unsigned revision = patch_revision;
+  const int source = config_integer("patches.source");
+  std::vector<std::string> titles;
+
+  if (revision != seen || source != seen_source) {
+    std::lock_guard<std::mutex> guard(patch_lock);
+
+    load_state();
+    patches.clear();
+
+    for (const auto &[key, label] : enabled_patches)
+      patches[label.substr(0, 9)];
+
+    for (auto &[tid, needed] : patches)
+      for (game_patch &patch : game_patches(tid))
+        if (enabled_patches.count(patch.key) && needs_pro_mode(patch))
+          needed.push_back(std::move(patch));
+
+    std::erase_if(patches, [](const auto &title) {
+      return title.second.empty() || !title.first.starts_with("CUSA");
+    });
+
+    seen = revision;
+    seen_source = source;
+  }
+
+  for (const auto &[tid, needed] : patches) {
+    const std::string version = title_version(tid);
+
+    if (std::any_of(needed.begin(), needed.end(),
+                    [&](const game_patch &patch) {
+                      return fits_version(patch, version);
+                    }))
+      titles.push_back(tid);
+  }
+
+  return titles;
+}
+
+void apply_patches(const process_info &game, uintptr_t busy,
+                   uintptr_t busy_end, bool locked) {
   const pid_t pid = game.process_id;
   const std::string process = proc_name(pid);
   const std::string version = title_version(game.tid);
@@ -1174,8 +1340,32 @@ void apply_patches(const process_info &game) {
     return;
   }
 
+  if (std::any_of(wanted.begin(), wanted.end(), needs_pro_mode)) {
+    struct app_info info {};
+    const int rc = sceKernelGetAppInfo(pid, &info);
+    const bool pro = !rc && info.Attribute & kProModeAttribute;
+
+    hen_log(pro ? INFO : WARN, "[Pro] %s runs in %s mode (attribute %#x)",
+            game.tid.c_str(), pro ? "Pro" : "base", info.Attribute);
+
+    if (!pro) {
+      const size_t left_out = std::erase_if(wanted, needs_pro_mode);
+
+      ++patch_revision;
+      hen_log(WARN, "[Patches] %zu patch(es) need Pro mode, so %s runs without "
+                    "them",
+              left_out, game.tid.c_str());
+      notify("%s did not start in Pro mode; close it and start it again to use "
+             "its Pro patches",
+             game.tid.c_str());
+
+      if (wanted.empty())
+        return;
+    }
+  }
+
   const patch_target target{pid, (uintptr_t)module.mapbase,
-                            (size_t)module.mapsize};
+                            (size_t)module.mapsize, busy, busy_end};
   int applied = 0, failed = 0;
 
   for (const game_patch &patch : wanted) {
@@ -1202,7 +1392,11 @@ void apply_patches(const process_info &game) {
             process.c_str());
   }
 
-  if (failed)
+  if (failed && locked)
+    notify("This firmware locks the code of %s; applied %d patch(es), left out "
+           "%d line(s)",
+           game.tid.c_str(), applied, failed);
+  else if (failed)
     notify("Applied %d patch(es) to %s; %d line(s) failed", applied,
            game.tid.c_str(), failed);
   else

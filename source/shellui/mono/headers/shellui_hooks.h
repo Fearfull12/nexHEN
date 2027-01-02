@@ -102,6 +102,9 @@ void create_json_detour(MonoObject *inst, MonoObject *array, MonoString *id,
                         MonoString *actionId, MonoString *messageId,
                         MonoObject *subMenu, bool enable);
 
+inline MonoObject *(*CrashStatus_orig)(MonoObject *status) = nullptr;
+MonoObject *crash_status_detour(MonoObject *status);
+
 inline int (*OnPress_orig)(MonoObject *Instance, MonoObject *element,
                            MonoObject *e) = nullptr;
 int on_press_detour(MonoObject *Instance, MonoObject *element, MonoObject *e);
@@ -122,11 +125,11 @@ void call_decrypt_detour(MonoArray *bundleData, int bundleOffset,
                          int *realPayloadSize);
 
 int ioctl_detour(int fd, unsigned long request, void *argp);
+bool settings_app_has(std::string_view text);
 bool watch_debug_notifications();
 void pump_debug_notifications();
 
-extern bool pre_4xx;
-extern bool post_11xx;
+extern bool split_debug_settings;
 extern bool log_regmgr_keys;
 
 extern MonoObject *Game;
