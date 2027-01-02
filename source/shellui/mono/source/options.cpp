@@ -319,6 +319,23 @@ constexpr int kInfoDownload = 6;
 constexpr int kInfoStarting = 7;
 constexpr const char *kInfoSpace = "Sce.Vsh.ShellUI.ContentInformation";
 
+static std::string shown_play_time(const std::string &id) {
+  const std::map<std::string, play_record> records = load_play_time();
+  auto found = records.find(id);
+
+  return found == records.end() || !found->second.seconds
+             ? "None yet"
+             : play_time_text(found->second.seconds);
+}
+
+static std::string real_title_size(const std::string &id) {
+  std::string blob;
+
+  return ipc_send(LIST, {(int32_t)LIST_APP_SIZE, false, id}, &blob)
+             ? human_size(strtoull(blob.c_str(), nullptr, 10))
+             : "";
+}
+
 static void add_play_time_row(MonoObject *scene) {
   MonoObject *id = get_field_value(scene, "m_titleId");
   MonoObject *list = get_field_value(scene, "m_infoListPanel");
@@ -331,11 +348,7 @@ static void add_play_time_row(MonoObject *scene) {
   if (!rename_target(key))
     return;
 
-  const std::map<std::string, play_record> records = load_play_time();
-  auto found = records.find(key);
-  const std::string text = found == records.end() || !found->second.seconds
-                               ? "None yet"
-                               : play_time_text(found->second.seconds);
+  const std::string text = shown_play_time(key);
   MonoClass *panel_class =
       mono_class_from_name(AppSystem_img, kInfoSpace, "ContentInfoPanel");
   MonoClass *list_class =
@@ -453,22 +466,105 @@ static void fix_info_rows(MonoObject *scene) {
   if (!version.empty())
     set_info_value(scene, kInfoVersion, version);
 
-  std::string blob;
   info_size &size = shown_size();
+  const std::string text = real_title_size(key);
 
   size = {};
 
-  if (ipc_send(LIST, {(int32_t)LIST_APP_SIZE, false, key}, &blob)) {
-    const std::string text = human_size(strtoull(blob.c_str(), nullptr, 10));
-
-    if (!text.empty()) {
-      size = {key, text};
-      set_info_value(scene, kInfoSize, text);
-    }
+  if (!text.empty()) {
+    size = {key, text};
+    set_info_value(scene, kInfoSize, text);
   }
 }
 
-unsigned content_items_hook, info_value_hook;
+static MonoObject *new_info_row(int type, MonoObject *title,
+                                const std::string &text) {
+  MonoClass *klass =
+      mono_class_from_name(AppSystem_img, kInfoSpace, "ItemInformation");
+  MonoRoot row(klass ? new_instance(klass) : nullptr);
+  MonoRoot value((MonoObject *)mono_string_new(Root_Domain, text.c_str()));
+  bool ready = true;
+
+  if (!set_property_value(row.get(), "ItemInfoParam", &type) ||
+      !set_property_value(row.get(), "TitleValue", title) ||
+      !set_property_value(row.get(), "DataValue", value.get()) ||
+      !set_property_value(row.get(), "IsChanged", &ready))
+    return nullptr;
+
+  if (property_accessor(klass, "AcquiredTextFotTTS", true))
+    set_property_value(row.get(), "AcquiredTextFotTTS", &ready);
+
+  return row.get();
+}
+
+static void show_real_size(MonoObject *list, const std::string &id) {
+  const int type = app_enum(kInfoSpace, "ItemInfoParam", "Size");
+  const int count = list_count(list);
+
+  for (int i = 0; i < count; ++i) {
+    MonoRoot row(list_item(list, i));
+
+    if (Get_Property<int>(mono_object_get_class(row.get()), row.get(),
+                          "ItemInfoParam") != type)
+      continue;
+
+    const std::string text = real_title_size(id);
+    MonoRoot title(get_property_object(mono_object_get_class(row.get()),
+                                       row.get(), "TitleValue"));
+    MonoRoot real(text.empty() ? nullptr
+                               : new_info_row(type, title.get(), text));
+    void *args[] = {&i, real.get()};
+
+    if (real.get())
+      call_method(list, "set_Item", 2, args);
+
+    return;
+  }
+}
+
+unsigned content_items_hook, info_value_hook, info_list_hook;
+
+void info_list_detour(MonoObject *scene) {
+  MonoHookScope active;
+  MonoRoot page(scene);
+
+  original<void (*)(MonoObject *)>(info_list_hook)(page.get());
+
+  MonoRoot id(stopping() ? nullptr : get_field_value(page.get(), "m_titleId"));
+  MonoRoot list(get_field_value(page.get(), "m_dispInfoList"));
+  const std::string key = Mono_to_String((MonoString *)id.get());
+
+  if (!list.get() || !rename_target(key))
+    return;
+
+  show_real_size(list.get(), key);
+
+  int place = 0, ok = 0;
+  MonoRoot title((MonoObject *)mono_string_new(Root_Domain, "Play time"));
+  MonoRoot row(new_info_row(app_enum(kInfoSpace, "ItemInfoParam", "Unknown"),
+                            title.get(), shown_play_time(key)));
+  void *args[] = {&place, row.get()};
+
+  if (row.get())
+    invoke_managed(find_method(mono_object_get_class(list.get()), "Insert", 2),
+                   list.get(), args, &ok);
+
+  if (!ok) {
+    hen_log(WARN, "[PlayTime] Could not add the Information row");
+    return;
+  }
+
+  int count = list_count(list.get());
+  MonoRoot panel(get_field_value(page.get(), "m_infoListPanel"));
+  MonoRoot sections(
+      panel.get() ? get_property_object(mono_object_get_class(panel.get()),
+                                        panel.get(), "Sections")
+                  : nullptr);
+  MonoRoot section(list_item(sections.get(), 0));
+
+  if (!set_property_value(section.get(), "ItemCount", &count))
+    hen_log(WARN, "[PlayTime] Could not resize the Information page");
+}
 
 void content_items_detour(MonoObject *scene) {
   MonoHookScope active;

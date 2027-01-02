@@ -35,6 +35,8 @@ along with this program; see the file COPYING. If not, see
 
 static constexpr char quickmenu_namespace[] = "Sce.Vsh.ShellUI.QuickMenu";
 static constexpr char quickmenu_id[] = "nexhen_quickmenu";
+static constexpr char impose_namespace[] = "Sce.Vsh.ShellUI.PsImpose";
+constexpr int kImposeRow = 0x4e48;
 
 struct QuickMenuEntry {
   const char *id, *title, *section, *page;
@@ -51,7 +53,8 @@ static constexpr QuickMenuEntry quickmenu_entries[] = {
 
 static unsigned quickmenu_list_hook, quickmenu_submenu_hook;
 static unsigned quickmenu_select_hook, quickmenu_text_hook;
-static bool quickmenu_enabled;
+static unsigned impose_build_hook, impose_select_hook, impose_draw_hook;
+static bool quickmenu_enabled, quickmenu_impose;
 static int quickmenu_customize_type, quickmenu_separator_type = -1;
 static uint32_t quickmenu_panel;
 static const QuickMenuEntry *quickmenu_pending;
@@ -155,7 +158,9 @@ static MonoObject *quick_menu_list_detour(MonoObject *instance) {
 
     if (!ok || !set_property_value(copy.get(), "MsgId", id.get()) ||
         !set_property_value(copy.get(), "IconPath", icon.get()) ||
-        !set_property_value(copy.get(), "DefaultIconPath", icon.get()) ||
+        (property_accessor(quickmenu_main_data_class, "DefaultIconPath",
+                           true) &&
+         !set_property_value(copy.get(), "DefaultIconPath", icon.get())) ||
         !set_property_value(copy.get(), "InfoMsgId", nullptr) ||
         !set_property_value(copy.get(), "SelectedAction", nullptr))
       break;
@@ -174,6 +179,12 @@ static MonoObject *quick_menu_list_detour(MonoObject *instance) {
   }
 
   return list.get();
+}
+
+static MonoMethod *quick_menu_row_constructor() {
+  MonoMethod *method = find_method(quickmenu_data_class, ".ctor", 3);
+
+  return method ? method : find_method(quickmenu_data_class, ".ctor", 2);
 }
 
 static MonoObject *quick_menu_submenu_detour(MonoObject *instance) {
@@ -204,8 +215,7 @@ static MonoObject *quick_menu_submenu_detour(MonoObject *instance) {
     void *args[] = {id.get(), icon.get(), icon.get()};
 
     if (row.get() && id.get() && icon.get())
-      invoke_managed(find_method(quickmenu_data_class, ".ctor", 3), row.get(),
-                     args, &ok);
+      invoke_managed(quick_menu_row_constructor(), row.get(), args, &ok);
 
     if (!ok || !(rows[i] = mono_gchandle_new(row.get(), 0))) {
       ready = false;
@@ -242,6 +252,14 @@ static MonoObject *quick_menu_submenu_detour(MonoObject *instance) {
   return list.get();
 }
 
+static void open_menu_entry(const QuickMenuEntry *entry) {
+  if (quickmenu_pending)
+    return;
+
+  quickmenu_pending = entry;
+  quickmenu_close_frames = 0;
+}
+
 static bool quick_menu_selected_detour(MonoObject *instance) {
   MonoHookScope active;
 
@@ -253,10 +271,7 @@ static bool quick_menu_selected_detour(MonoObject *instance) {
       if (id != entry.id)
         continue;
 
-      if (!quickmenu_pending) {
-        quickmenu_pending = &entry;
-        quickmenu_close_frames = 0;
-      }
+      open_menu_entry(&entry);
 
       return true;
     }
@@ -265,12 +280,272 @@ static bool quick_menu_selected_detour(MonoObject *instance) {
   return original<bool (*)(MonoObject *)>(quickmenu_select_hook)(instance);
 }
 
+static MonoArray *impose_lists(MonoObject *scene) {
+  MonoClassField *field = mono_class_get_field_from_name(
+      mono_object_get_class(scene), "s_array_menu_items");
+
+  return field ? (MonoArray *)mono_field_get_value_object(Root_Domain, field,
+                                                          nullptr)
+               : nullptr;
+}
+
+static MonoObject *new_impose_row(MonoArray *lists) {
+  const uintptr_t count = mono_array_length(lists);
+
+  for (uintptr_t i = 0; i < count; ++i) {
+    MonoRoot list(mono_array_get(lists, MonoObject *, i));
+    const int length = list_count(list.get());
+
+    for (int j = 0; j < length; ++j) {
+      MonoRoot known(list_item(list.get(), j));
+      MonoRoot name(get_field_value(known.get(), "m_name"));
+
+      if (Mono_to_String((MonoString *)name.get()).compare(0, 4, "msg_"))
+        continue;
+
+      MonoClass *klass = mono_object_get_class(known.get());
+      MonoRoot row(new_object(klass));
+      MonoClassField *type = mono_class_get_field_from_name(klass, "m_type");
+      int value = kImposeRow;
+
+      if (!row.get() || !type)
+        return nullptr;
+
+      mono_field_set_value(row.get(), type, &value);
+      mono_field_set_value(row.get(),
+                           mono_class_get_field_from_name(klass, "m_name"),
+                           name.get());
+
+      return row.get();
+    }
+  }
+
+  return nullptr;
+}
+
+static void impose_build_detour(MonoObject *instance, MonoObject *target) {
+  MonoHookScope active;
+  MonoRoot scene(instance), rows(target);
+  MonoRoot lists(stopping() ? nullptr : (MonoObject *)impose_lists(instance));
+  const uintptr_t count =
+      lists.get() ? mono_array_length((MonoArray *)lists.get()) : 0;
+  MonoRoot list(
+      count ? mono_array_get((MonoArray *)lists.get(), MonoObject *, count - 1)
+            : nullptr);
+  MonoRoot row(list.get() ? new_impose_row((MonoArray *)lists.get()) : nullptr);
+  int place = list_count(list.get()), ok = 0;
+
+  if (row.get()) {
+    void *args[] = {row.get()};
+
+    invoke_managed(find_method(mono_object_get_class(list.get()), "Add", 1),
+                   list.get(), args, &ok);
+  }
+
+  if (!ok && !stopping())
+    hen_log(WARN, "[QuickMenu] Could not add the PS button menu row");
+
+  original<void (*)(MonoObject *, MonoObject *)>(impose_build_hook)(scene.get(),
+                                                                    rows.get());
+
+  if (ok) {
+    void *args[] = {&place};
+
+    call_method(list.get(), "RemoveAt", 1, args);
+  }
+}
+
+static bool impose_row_at(MonoObject *items, MonoObject *sender, int index) {
+  MonoMethod *lookup = find_method(mono_object_get_class(items), "GetItem", 2);
+  void *args[] = {sender, &index};
+  MonoRoot rows(lookup ? nullptr : call_method(items, "get_Items", 0));
+  MonoRoot row(lookup ? invoke_managed(lookup, items, args)
+                      : list_item(rows.get(), index));
+  MonoRoot type(get_field_value(row.get(), "m_type"));
+
+  return MonoResult<int>(type.get()) == kImposeRow;
+}
+
+static void impose_draw_detour(MonoObject *instance, MonoObject *sender,
+                               MonoObject *args) {
+  MonoHookScope active;
+  MonoRoot items(instance), panel(sender), event(args);
+
+  original<void (*)(MonoObject *, MonoObject *, MonoObject *)>(
+      impose_draw_hook)(instance, sender, args);
+
+  MonoRoot item(get_property_object(mono_object_get_class(event.get()),
+                                    event.get(), "Item"));
+
+  if (!item.get() ||
+      !impose_row_at(items.get(), panel.get(),
+                     Get_Property<int>(mono_object_get_class(item.get()),
+                                       item.get(), "Index")))
+    return;
+
+  MonoRoot name((MonoObject *)mono_string_new(Root_Domain, "MenuLabel"));
+  MonoRoot text((MonoObject *)mono_string_new(Root_Domain, NAME));
+  void *find_args[] = {name.get()};
+  MonoRoot label(call_method(item.get(), "FindWidgetByName", 1, find_args));
+
+  if (!set_property_value(label.get(), "Text", text.get()))
+    hen_log(WARN, "[QuickMenu] Could not name the PS button menu row");
+}
+
+static void impose_select_detour(MonoObject *instance, MonoObject *sender,
+                                 MonoObject *args) {
+  MonoHookScope active;
+  MonoRoot items(instance), panel(sender), event(args);
+
+  if (impose_row_at(items.get(), panel.get(),
+                    Get_Property<int>(mono_object_get_class(event.get()),
+                                      event.get(), "Index"))) {
+    if (!stopping())
+      open_menu_entry(quickmenu_entries);
+
+    return;
+  }
+
+  original<void (*)(MonoObject *, MonoObject *, MonoObject *)>(
+      impose_select_hook)(items.get(), panel.get(), event.get());
+}
+
+static MonoObject *impose_data(MonoObject *panel) {
+  return panel ? get_property_object(mono_object_get_class(panel), panel,
+                                     "FormattedBindingData")
+               : nullptr;
+}
+
+static void impose_data_detour(MonoObject *instance, MonoObject *target) {
+  MonoHookScope active;
+  MonoRoot scene(instance), panel(target);
+
+  original<void (*)(MonoObject *, MonoObject *)>(impose_build_hook)(
+      scene.get(), panel.get());
+
+  MonoRoot rows(stopping() ? nullptr : impose_data(panel.get()));
+
+  if (list_count(rows.get()) < 2)
+    return;
+
+  int type = kImposeRow, ok = 0;
+  void *type_args[] = {&type};
+  MonoRoot row(
+      call_method(scene.get(), "createFormattedListItemData", 1, type_args));
+  MonoRoot text((MonoObject *)mono_string_new(Root_Domain, NAME));
+  MonoRoot icon((MonoObject *)mono_string_new(Root_Domain, LOGO_URI));
+  void *args[] = {row.get()};
+
+  if (set_property_value(row.get(), "FirstLineText", text.get()) &&
+      set_property_value(row.get(), "LeftImageUri", icon.get()))
+    invoke_managed(find_method(mono_object_get_class(rows.get()), "Add", 1),
+                   rows.get(), args, &ok);
+
+  if (!ok)
+    hen_log(WARN, "[QuickMenu] Could not add the PS button menu row");
+}
+
+static void impose_data_select_detour(MonoObject *sender, MonoObject *args) {
+  MonoHookScope active;
+  MonoRoot panel(sender), event(args);
+  MonoRoot rows(impose_data(panel.get()));
+  MonoRoot key((MonoObject *)mono_string_new(Root_Domain, "type"));
+  void *key_args[] = {key.get()};
+  MonoRoot row(list_item(rows.get(),
+                         Get_Property<int>(mono_object_get_class(event.get()),
+                                           event.get(), "Index")));
+  MonoRoot type(call_method(row.get(), "GetAdditionalData", 1, key_args));
+
+  if (MonoResult<int>(type.get()) == kImposeRow) {
+    if (!stopping())
+      open_menu_entry(quickmenu_entries);
+
+    return;
+  }
+
+  original<void (*)(MonoObject *, MonoObject *)>(impose_select_hook)(
+      panel.get(), event.get());
+}
+
+static const char *impose_select_name(MonoClass *scene) {
+  static constexpr char prefix[] = "<setupInitialFormattedData>";
+  void *iterator = nullptr;
+
+  while (MonoMethod *method = mono_class_get_methods(scene, &iterator)) {
+    const char *name = mono_method_get_name(method);
+
+    if (name && !strncmp(name, prefix, sizeof(prefix) - 1) &&
+        find_method(scene, name, 2))
+      return name;
+  }
+
+  return nullptr;
+}
+
+static bool queue_impose_hooks() {
+  auto *manager =
+      mono_class_from_name(AppSystem_img, impose_namespace, "PSImposeManager");
+  auto *scene =
+      mono_class_from_name(AppSystem_img, impose_namespace, "ImposeMenuScene");
+
+  if (!scene || !find_method(manager, "HideMenu", 0) ||
+      !find_method(manager, "IsExist", 0) ||
+      !property_accessor(manager, "Instance", false))
+    return false;
+
+  if (find_method(scene, "createFormattedListItemData", 1)) {
+    const char *select = impose_select_name(scene);
+
+    return select &&
+           add_feature(AppSystem_img, impose_namespace, "ImposeMenuScene",
+                       "createFormattedData", 1, (void *)&impose_data_detour,
+                       &impose_build_hook) &&
+           add_feature(AppSystem_img, impose_namespace, "ImposeMenuScene",
+                       select, 2, (void *)&impose_data_select_detour,
+                       &impose_select_hook);
+  }
+
+  return add_feature(AppSystem_img, impose_namespace, "ImposeMenuScene",
+                     "BuildItemList", 1, (void *)&impose_build_detour,
+                     &impose_build_hook) &&
+         add_feature(AppSystem_img, impose_namespace,
+                     "ImposeMenuScene/MenuItems", "ListItemScrollIn", 2,
+                     (void *)&impose_draw_detour, &impose_draw_hook) &&
+         add_feature(AppSystem_img, impose_namespace,
+                     "ImposeMenuScene/MenuItems", "ListItemSelected", 2,
+                     (void *)&impose_select_detour, &impose_select_hook);
+}
+
+static MonoObject *menu_manager() {
+  return quickmenu_impose ? app_singleton(impose_namespace, "PSImposeManager")
+                          : app_singleton(quickmenu_namespace, "MenuManager");
+}
+
+static bool menu_shown(MonoObject *manager) {
+  if (quickmenu_impose) {
+    MonoRoot shown(call_method(manager, "IsExist", 0));
+
+    return MonoResult<bool>(shown.get());
+  }
+
+  return Get_Property<bool>(mono_object_get_class(manager), manager,
+                            "Opened") ||
+         MonoResult<bool>(get_field_value(manager, "m_closing"));
+}
+
 static bool close_quick_menu(MonoObject *manager) {
   if (!manager)
     return false;
 
   auto *klass = mono_object_get_class(manager);
   int ok = 0;
+
+  if (quickmenu_impose) {
+    invoke_managed(find_method(klass, "HideMenu", 0), manager, nullptr, &ok);
+
+    return ok;
+  }
+
   MonoRoot device(invoke_managed(property_accessor(klass, "DeviceId", false),
                                  manager, nullptr, &ok));
 
@@ -289,7 +564,7 @@ void update_quick_menu() {
   if (!quickmenu_enabled || !quickmenu_pending)
     return;
 
-  MonoRoot manager(app_singleton(quickmenu_namespace, "MenuManager"));
+  MonoRoot manager(menu_manager());
 
   if (!quickmenu_close_frames) {
     if (!close_quick_menu(manager.get())) {
@@ -302,10 +577,7 @@ void update_quick_menu() {
     return;
   }
 
-  if (!manager.get() ||
-      Get_Property<bool>(mono_object_get_class(manager.get()), manager.get(),
-                         "Opened") ||
-      MonoResult<bool>(get_field_value(manager.get(), "m_closing"))) {
+  if (!manager.get() || menu_shown(manager.get())) {
     if (++quickmenu_close_frames > 180) {
       quickmenu_pending = nullptr;
       hen_log(ERROR, "[QuickMenu] Close timed out; settings launch cancelled");
@@ -330,10 +602,20 @@ void update_quick_menu() {
 }
 
 void refresh_quick_menu(bool remove) {
-  if (!quickmenu_enabled)
+  if (!quickmenu_enabled || (quickmenu_impose && !remove))
     return;
 
-  MonoRoot manager(app_singleton(quickmenu_namespace, "MenuManager"));
+  MonoRoot manager(menu_manager());
+
+  if (quickmenu_impose) {
+    quickmenu_pending = nullptr;
+
+    if (manager.get() && menu_shown(manager.get()))
+      close_quick_menu(manager.get());
+
+    return;
+  }
+
   MonoRoot panel(get_field_value(manager.get(), "m_mainMenuPanelBase"));
 
   if (remove) {
@@ -366,14 +648,7 @@ void refresh_quick_menu(bool remove) {
 }
 
 int quick_menu_type(const char *name) {
-  auto *type =
-      mono_class_from_name(AppSystem_img, quickmenu_namespace, "MainMenuType");
-  auto *field = type ? mono_class_get_field_from_name(type, name) : nullptr;
-  MonoRoot value(field
-                     ? mono_field_get_value_object(Root_Domain, field, nullptr)
-                     : nullptr);
-
-  return value.get() ? MonoResult<int>(value.get()) : -1;
+  return app_enum(quickmenu_namespace, "MainMenuType", name);
 }
 
 void queue_quick_menu_hooks() {
@@ -389,9 +664,23 @@ void queue_quick_menu_hooks() {
   quickmenu_separator_type = quick_menu_type("Separator");
 
   auto *manager = klass("MenuManager");
+  unsigned begin = api->feature_count;
 
-  if (quickmenu_customize_type < 0 ||
-      !find_method(quickmenu_data_class, ".ctor", 3) ||
+  quickmenu_impose = !manager;
+
+  if (quickmenu_impose) {
+    quickmenu_enabled = queue_impose_hooks();
+
+    if (!quickmenu_enabled) {
+      api->feature_count = begin;
+      hen_log(WARN, "[QuickMenu] PS button menu API unavailable; leaving it "
+                    "unchanged");
+    }
+
+    return;
+  }
+
+  if (quickmenu_customize_type < 0 || !quick_menu_row_constructor() ||
       !find_method(quickmenu_main_data_class, ".ctor", 1) ||
       !find_method(manager, "CloseByDeviceId", 1) ||
       !property_accessor(manager, "DeviceId", false) ||
@@ -406,7 +695,6 @@ void queue_quick_menu_hooks() {
     return;
   }
 
-  unsigned begin = api->feature_count;
   bool ok = add_feature(AppSystem_img, quickmenu_namespace, "MainMenuPanel",
                         "CreateNormalMenuItemList", 0,
                         (void *)&quick_menu_list_detour, &quickmenu_list_hook);

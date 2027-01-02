@@ -18,7 +18,7 @@ along with this program; see the file COPYING. If not, see
 
 # nexHEN toolbox
 
-The ★ nexHEN Toolbox lives in the system Settings and the quick menu. On PS4 the quick menu also has shortcuts straight to Toolbox, Payloads, Plugins, Cheats & Patches, Package Installer and Configuration. Defaults and the `config.ini` keys behind each option are in [configuration.md](configuration.md#configini).
+The ★ nexHEN Toolbox lives in the system Settings and the quick menu. On PS4 the quick menu also has shortcuts straight to Toolbox, Payloads, Plugins, Cheats & Patches, Package Installer and Configuration. Below 4.00 there is no quick menu: nexHEN is the last line of the menu that opens when you hold the PS button, and it opens the Toolbox. Defaults and the `config.ini` keys behind each option are in [configuration.md](configuration.md#configini).
 
 - [Pages](#pages)
 - [Configuration](#configuration)

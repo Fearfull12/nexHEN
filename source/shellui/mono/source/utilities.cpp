@@ -365,6 +365,18 @@ MonoObject *app_singleton(const char *name_space, const char *name) {
                        : nullptr;
 }
 
+int app_enum(const char *name_space, const char *klass, const char *name) {
+  auto *type = AppSystem_img
+                   ? mono_class_from_name(AppSystem_img, name_space, klass)
+                   : nullptr;
+  auto *field = type ? mono_class_get_field_from_name(type, name) : nullptr;
+  MonoRoot value(field
+                     ? mono_field_get_value_object(Root_Domain, field, nullptr)
+                     : nullptr);
+
+  return value.get() ? MonoResult<int>(value.get()) : -1;
+}
+
 std::string Mono_to_String(MonoString *str) {
   if (!str)
     return {};

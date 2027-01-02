@@ -62,6 +62,7 @@ MonoObject *call_method(MonoObject *instance, const char *name, int argc,
 
 MonoObject *get_instance(MonoClass *klass, const char *instance);
 MonoObject *app_singleton(const char *name_space, const char *name);
+int app_enum(const char *name_space, const char *klass, const char *name);
 MonoObject *get_property_object(MonoClass *klass, MonoObject *instance,
                                 const char *name);
 int set_property_value(MonoObject *instance, const char *name, void *value);

@@ -396,13 +396,22 @@ static bool queue_toolbox_hooks(MonoImage *corlib) {
     hen_log(WARN, "[Rename] GetTitleName unavailable; home tiles keep their "
                   "own names");
 
-  if (!add_feature(AppSystem_img, "Sce.Vsh.ShellUI.ContentInformation",
-                   "ContentInfoScene", "createContentItems", 0,
-                   (void *)&content_items_detour, &content_items_hook))
+  bool info_rows =
+      add_feature(AppSystem_img, "Sce.Vsh.ShellUI.ContentInformation",
+                  "ContentInfoScene", "createContentItems", 0,
+                  (void *)&content_items_detour, &content_items_hook);
+  bool info_list =
+      !info_rows &&
+      add_feature(AppSystem_img, "Sce.Vsh.ShellUI.ContentInformation",
+                  "ContentInfoScene", "ChoiceItemData", 0,
+                  (void *)&info_list_detour, &info_list_hook);
+
+  if (!info_rows && !info_list)
     hen_log(WARN, "[PlayTime] ContentInfoScene.createContentItems "
                   "unavailable; the Information page has no play time");
 
-  if (!add_feature(AppSystem_img, "Sce.Vsh.ShellUI.ContentInformation",
+  if (!info_list &&
+      !add_feature(AppSystem_img, "Sce.Vsh.ShellUI.ContentInformation",
                    "ContentInfoScene", "updateInfoItemValue", 2,
                    (void *)&info_value_detour, &info_value_hook))
     hen_log(WARN, "[Info] ContentInfoScene.updateInfoItemValue unavailable; "

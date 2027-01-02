@@ -31,7 +31,8 @@ extern unsigned pad_event_hook;
 extern unsigned home_pending;
 extern unsigned settings_press_hook, settings_create_hook;
 extern unsigned option_quit_hook, option_build_hook, option_add_hook;
-extern unsigned title_name_hook, content_items_hook, info_value_hook;
+extern unsigned title_name_hook, content_items_hook, info_value_hook,
+    info_list_hook;
 extern unsigned menu_add_hook, menu_insert_hook;
 extern unsigned power_terminate_hook;
 extern unsigned offline_panel_hook, library_focus_hook, library_area_hook,
@@ -51,6 +52,7 @@ uint64_t option_build_detour(MonoObject *factory);
 MonoString *title_name_detour(MonoObject *item);
 void content_items_detour(MonoObject *scene);
 void info_value_detour(MonoObject *scene, int type, MonoString *value);
+void info_list_detour(MonoObject *scene);
 MonoObject *option_add_detour(MonoObject *factory, MonoString *label,
                               uint64_t first, uint64_t second,
                               MonoString *title, MonoString *uri);
