@@ -215,6 +215,7 @@ Every release of nexHEN, newest first. Each version is split into changes for bo
 
 - Switching games no longer freezes the console when nexHEN loads something into an app that the console has just paused. nexHEN stayed attached to that app, so the console could never finish closing it.
 - The home screen could crash while nexHEN was loading, because some of nexHEN's setup ran in the middle of something the home screen was already doing. nexHEN now waits for that to finish first.
+- Updating nexHEN without a restart, for example from v1.50, no longer leaves the home screen without nexHEN's menus. If part of the old version looked busy, or the home screen was slow to pause, the update stopped halfway and every load after it failed until a restart. nexHEN now finishes removing the old version, and loading it also repairs a console that was left like that.
 
 </details>
 

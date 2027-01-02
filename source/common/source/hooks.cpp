@@ -287,6 +287,39 @@ static bool register_original(pid_t pid, persistent_hook_t &original) {
   return save_registry(pid, path, records);
 }
 
+bool has_recorded_hooks(pid_t pid) {
+  std::string path;
+  std::vector<persistent_hook_t> records;
+
+  return load_registry(pid, path, records) && !records.empty();
+}
+
+std::vector<uintptr_t> leftover_hooks(pid_t pid) {
+  std::string path;
+  std::vector<persistent_hook_t> records;
+  std::vector<uintptr_t> destinations;
+
+  load_registry(pid, path, records);
+
+  for (const auto &record : records) {
+    uint8_t current[MAX_HOOK_LENGTH];
+
+    if (record.hook_len < MIN_HOOK_LENGTH ||
+        pt_copyout(pid, record.address, current, record.hook_len) ||
+        !memcmp(current, record.original_bytes, record.hook_len) ||
+        !absolute_jump(current))
+      continue;
+
+    uintptr_t destination;
+
+    memcpy(&destination, current + MIN_HOOK_LENGTH - sizeof(destination),
+           sizeof(destination));
+    destinations.push_back(destination);
+  }
+
+  return destinations;
+}
+
 static int yield_hook(pid_t pid, const persistent_hook_t &original) {
   uint8_t current[MAX_HOOK_LENGTH];
 

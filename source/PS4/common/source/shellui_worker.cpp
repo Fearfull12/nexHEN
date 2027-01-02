@@ -590,9 +590,9 @@ static int kernel_pointer(uintptr_t value) {
   return (value >> 48) == 0xffff && !(value & 7);
 }
 
-static int ui_threads_clear(pid_t pid, uintptr_t address,
-                            const struct shellui_context *c, int worker_runs) {
-  if (c->ui_active)
+static int ui_threads_clear(pid_t pid, const struct shellui_context *c,
+                            bool worker_runs, bool callback_stuck) {
+  if (c->ui_active && !callback_stuck)
     return ui_wait("a UI callback is running", 0);
 
   std::vector<struct shellui_feature> features;
@@ -695,7 +695,7 @@ static int install_ui_hook(pid_t pid, uintptr_t address,
       return -1;
     }
 
-    if (!ui_threads_clear(pid, address, c, 1)) {
+    if (!ui_threads_clear(pid, c, true, false)) {
       detach_shell(pid);
 
       if (attempt == 0 || attempt == 29)
@@ -1101,6 +1101,49 @@ static int thread_gone(long result, int error) {
   return result == -1 && (error == ESRCH || error == EPIPE);
 }
 
+static uintptr_t context_of(pid_t pid, uintptr_t callback,
+                            uintptr_t &searched_to) {
+  constexpr size_t largest_image = 32 * 1024 * 1024;
+  uintptr_t words[PAGE_SIZE / sizeof(uintptr_t)];
+
+  for (searched_to = callback & ~(uintptr_t)(PAGE_SIZE - 1);
+       searched_to < callback + largest_image &&
+       !pt_copyout(pid, searched_to, words, sizeof(words));
+       searched_to += PAGE_SIZE) {
+    for (const uintptr_t address : words) {
+      struct shellui_context c;
+
+      if (address && !(address & (PAGE_SIZE - 1)) &&
+          !pt_copyout(pid, address, &c, sizeof(c)) &&
+          c.magic == SHELLUI_CONTEXT_MAGIC && callback >= c.image &&
+          callback < c.image + c.image_size)
+        return address;
+    }
+  }
+
+  return 0;
+}
+
+uintptr_t worker_left_behind(pid_t pid) {
+  if (pid <= 0 || !has_recorded_hooks(pid) || attach_shell(pid))
+    return 0;
+
+  uintptr_t found = 0, searched_from = 0, searched_to = 0;
+
+  for (const uintptr_t callback : leftover_hooks(pid)) {
+    if (callback >= searched_from && callback < searched_to)
+      continue;
+
+    searched_from = callback;
+    found = context_of(pid, callback, searched_to);
+
+    if (found)
+      break;
+  }
+
+  return detach_shell(pid) ? 0 : found;
+}
+
 int worker_stop(pid_t pid, uintptr_t address) {
   struct shellui_context context;
   long bootstrap_tid = 0;
@@ -1120,13 +1163,22 @@ int worker_stop(pid_t pid, uintptr_t address) {
     return -1;
   }
 
+  constexpr int passes = 30, patient_passes = 20, allowed_misses = 3;
   long worker = 0, bootstrap = 0;
   int worker_error = 0, bootstrap_error = 0;
+  int missed = 0;
+  bool callback_stuck = false;
 
-  for (int i = 0; i < 30; ++i) {
+  for (int i = 0; i < passes; ++i) {
     usleep(100000);
 
     if (attach_shell(pid)) {
+      if ((errno == ETIMEDOUT || errno == EBUSY) &&
+          ++missed <= allowed_misses) {
+        sleep(1);
+        continue;
+      }
+
       hen_log(ERROR,
               "[Unload] Could not stop SceShellUI (pid %d) on pass %d: %s",
               (int)pid, i, sce_error(errno).c_str());
@@ -1142,7 +1194,10 @@ int worker_stop(pid_t pid, uintptr_t address) {
     }
 
     if (context.ui_installed && context.ui_installed != SHELLUI_HOOK_YIELDED) {
-      if (!context.ui_clean || !ui_threads_clear(pid, address, &context, 0)) {
+      callback_stuck = i >= patient_passes && context.ui_active;
+
+      if (!context.ui_clean ||
+          !ui_threads_clear(pid, &context, false, callback_stuck)) {
         detach_shell(pid);
         continue;
       }
@@ -1167,7 +1222,8 @@ int worker_stop(pid_t pid, uintptr_t address) {
         return -1;
       }
 
-      uint32_t left = yielded || frame ? SHELLUI_HOOK_YIELDED : 0;
+      uint32_t left =
+          yielded || frame || callback_stuck ? SHELLUI_HOOK_YIELDED : 0;
 
       context.ui_installed = left;
 
@@ -1196,6 +1252,13 @@ int worker_stop(pid_t pid, uintptr_t address) {
     int bootstrap_gone = thread_gone(bootstrap, bootstrap_error);
 
     if (worker_gone && bootstrap_gone) {
+      if (callback_stuck) {
+        hen_log(INFO, "[Unload] A UI callback of the previous build never "
+                      "finished; its memory stays in SceShellUI until a "
+                      "restart");
+        return detach_shell(pid) ? -1 : 0;
+      }
+
       error = release_features(pid, &context);
 
       if (!error && context.ui_installed == SHELLUI_HOOK_YIELDED) {
@@ -1237,8 +1300,12 @@ int worker_stop(pid_t pid, uintptr_t address) {
       return -1;
   }
 
-  LOG_PRINTF("[Unload] Timed out: ready=%u worker tid=%ld result=%ld %s "
+  const bool hooked =
+      context.ui_installed && context.ui_installed != SHELLUI_HOOK_YIELDED;
+
+  LOG_PRINTF("[Unload] Timed out (%s): ready=%u worker tid=%ld result=%ld %s "
              "bootstrap tid=%ld result=%ld %s\n",
+             hooked ? ui_wait_reason : "its threads are still running",
              context.ready, context.worker_tid, worker,
              sce_error(worker_error).c_str(), bootstrap_tid, bootstrap,
              sce_error(bootstrap_error).c_str());

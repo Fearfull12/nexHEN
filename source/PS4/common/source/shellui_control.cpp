@@ -87,13 +87,7 @@ static int shellui_probe() {
 
 bool shellui_active() { return shellui_probe() == 1; }
 
-bool stop_shellui() {
-  const int state = shellui_probe();
-
-  if (state <= 0)
-    return true;
-
-  pid_t pid = find_proc_by_name("SceShellUI");
+static bool stop_running_worker(pid_t pid) {
   uintptr_t context = shellui_command(SHELLUI_STOP_MAGIC);
 
   if (pid <= 0 || !context) {
@@ -106,6 +100,27 @@ bool stop_shellui() {
 
   if (worker_stop(pid, context)) {
     LOG_PERROR("ShellUI worker cleanup");
+    return false;
+  }
+
+  return true;
+}
+
+bool stop_shellui() {
+  const pid_t pid = find_proc_by_name("SceShellUI");
+
+  if (shellui_active() && !stop_running_worker(pid))
+    return false;
+
+  const uintptr_t left = worker_left_behind(pid);
+
+  if (!left)
+    return true;
+
+  hen_log(INFO, "[Unload] Removing the hooks an earlier build left behind");
+
+  if (worker_stop(pid, left)) {
+    LOG_PERROR("ShellUI leftover cleanup");
     return false;
   }
 

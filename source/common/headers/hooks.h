@@ -22,6 +22,10 @@ along with this program; see the file COPYING. If not, see
 #include <stdint.h>
 #include <sys/types.h>
 
+#ifdef __cplusplus
+#include <vector>
+#endif
+
 #define MIN_HOOK_LENGTH 14
 #define MAX_HOOK_LENGTH 32
 
@@ -67,6 +71,9 @@ int record_patch(pid_t pid, uintptr_t address, size_t length,
 
 #ifdef __cplusplus
 }
+
+bool has_recorded_hooks(pid_t pid);
+std::vector<uintptr_t> leftover_hooks(pid_t pid);
 #endif
 
 #endif
