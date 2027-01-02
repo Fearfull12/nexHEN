@@ -28,6 +28,7 @@ along with this program; see the file COPYING. If not, see
 #include "utilities.h"
 
 #include <array>
+#include <vector>
 
 #ifdef __ORBIS__
 
@@ -116,6 +117,54 @@ static MonoObject *voice_list(MonoObject *area) {
   return guides ? guides : get_field_value(area, "m_voiceLabelList");
 }
 
+static bool number_voices(MonoObject *voices) {
+  const int count = list_count(voices);
+
+  for (int i = 0; i < count; ++i) {
+    MonoRoot voice(list_item(voices, i));
+    MonoRoot action(get_field_value(voice.get(), "VoiceActionEvent"));
+
+    if (!action.get())
+      continue;
+
+    MonoRoot target(get_field_value(action.get(), "m_target"));
+    MonoClassField *number =
+        target.get() ? mono_class_get_field_from_name(
+                           mono_object_get_class(target.get()), "num")
+                     : nullptr;
+
+    if (!number)
+      return false;
+
+    mono_field_set_value(target.get(), number, &i);
+  }
+
+  return true;
+}
+
+static bool place_first(MonoObject *list, MonoObject *item, bool keep = true) {
+  const int count = list_count(list);
+  std::vector<uint32_t> others;
+  void *args[] = {item};
+
+  for (int i = 0; i < count; ++i)
+    if (MonoObject *other = list_item(list, i); other != item)
+      others.push_back(mono_gchandle_new(other, 0));
+
+  call_method(list, "Clear", 0);
+
+  if (keep)
+    call_method(list, "Add", 1, args);
+
+  for (auto &handle : others) {
+    args[0] = handle_target(handle);
+    call_method(list, "Add", 1, args);
+    release_handle(&handle);
+  }
+
+  return list_count(list) == (int)others.size() + keep;
+}
+
 static MonoObject *add_voice_entry(MonoObject *area, MonoObject *base) {
   MonoClass *klass = mono_object_get_class(area);
   MonoMethod *guide = find_method(klass, "createVoiceGuide", 1);
@@ -154,6 +203,7 @@ static bool add_tile(MonoObject *area, MonoObject *icons,
   using Pair = std::array<float, 2>;
 
   MonoRoot base(get_field_value(area, "m_baseWidget"));
+  MonoRoot voices(voice_list(area));
   MonoRoot stock_panel(get_field_value(settings, "m_basePanel"));
   MonoRoot stock_image(get_field_value(settings, "m_iconImage"));
   MonoRoot stock_label(get_field_value(settings, "m_iconLabel"));
@@ -163,7 +213,8 @@ static bool add_tile(MonoObject *area, MonoObject *icons,
       MonoResult<Pair>(get_field_value(settings, "m_defaultSize"));
 
   if (!base.get() || !stock_panel.get() || !stock_image.get() ||
-      !stock_label.get() || size[0] <= 0.0f || size[1] <= 0.0f)
+      !stock_label.get() || size[0] <= 0.0f || size[1] <= 0.0f ||
+      !number_voices(voices.get()))
     return false;
 
   MonoRoot panel(copy_widget(stock_panel.get()));
@@ -190,7 +241,6 @@ static bool add_tile(MonoObject *area, MonoObject *icons,
 
   MonoRoot icon(new_object(klass));
   void *panel_args[] = {panel.get()};
-  void *icon_args[] = {icon.get()};
   void *no_animation[] = {nullptr};
   int ok = 0;
 
@@ -207,7 +257,6 @@ static bool add_tile(MonoObject *area, MonoObject *icons,
     return false;
 
   MonoRoot voice(add_voice_entry(area, base.get()));
-  MonoRoot voices(voice_list(area));
 
   if (!voice.get() || list_count(voices.get()) <= list_count(icons))
     return false;
@@ -217,13 +266,12 @@ static bool add_tile(MonoObject *area, MonoObject *icons,
   if (!widget_append_child(base.get(), panel.get()))
     return false;
 
-  call_method(icons, "Add", 1, icon_args);
-
   tile_area = mono_gchandle_new(area, 0);
   tile_icon = mono_gchandle_new(icon.get(), 0);
   tile_voice = mono_gchandle_new(voice.get(), 0);
 
-  return list_has(icons, icon.get());
+  return place_first(icons, icon.get()) &&
+         place_first(voices.get(), voice.get()) && number_voices(voices.get());
 }
 
 static void forget_tile() {
@@ -242,10 +290,8 @@ static void refresh_tile(MonoObject *area, MonoObject *icons,
   MonoRoot icon(handle_target(tile_icon));
 
   if (icon.get() && handle_target(tile_area) == area) {
-    void *args[] = {icon.get()};
-
-    if (!list_has(icons, icon.get()))
-      call_method(icons, "Add", 1, args);
+    if (list_item(icons, 0) != icon.get())
+      place_first(icons, icon.get());
 
     return;
   }
@@ -298,11 +344,10 @@ void release_toolbox_shortcut() {
     MonoRoot icons(get_field_value(area.get(), "m_systemAreaIconList"));
     MonoRoot voices(voice_list(area.get()));
     MonoRoot panel(get_field_value(icon.get(), "m_basePanel"));
-    void *icon_args[] = {icon.get()};
-    void *voice_args[] = {voice.get()};
 
-    call_method(icons.get(), "Remove", 1, icon_args);
-    call_method(voices.get(), "Remove", 1, voice_args);
+    place_first(icons.get(), icon.get(), false);
+    place_first(voices.get(), voice.get(), false);
+    number_voices(voices.get());
     call_method(icon.get(), "Dispose", 0);
 
     for (MonoObject *widget : {voice.get(), panel.get()}) {

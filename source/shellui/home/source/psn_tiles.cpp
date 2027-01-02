@@ -57,7 +57,7 @@ MonoObject *list_item(MonoObject *list, int index) {
   return call_method(list, "get_Item", 1, args);
 }
 
-bool list_has(MonoObject *list, MonoObject *item) {
+static bool list_has(MonoObject *list, MonoObject *item) {
   void *args[] = {item};
   MonoObject *found = call_method(list, "Contains", 1, args);
 

@@ -72,7 +72,6 @@ void quick_menu_items_detour(MonoObject *panel);
 unsigned drop_psn_menu_items(MonoObject *list);
 int list_count(MonoObject *list);
 MonoObject *list_item(MonoObject *list, int index);
-bool list_has(MonoObject *list, MonoObject *item);
 MonoObject *system_area_panel();
 void ps_plus_launch_detour(MonoObject *);
 MonoString *ps_plus_launch_url_detour(MonoObject *);
