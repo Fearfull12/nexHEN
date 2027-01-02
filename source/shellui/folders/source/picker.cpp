@@ -46,9 +46,6 @@ std::string folder_pick_xml() {
   XMLElement *list = begin_settings_doc(doc, "id_folder_pick", "Add to Folder");
   std::vector<FolderSummary> folders = folder_list();
 
-  add_row(doc, list, "button", std::string(kFolderPickPrefix) + "new",
-          "Add to New Folder", "", "folder_add");
-
   bool any = false;
 
   for (const FolderSummary &folder : folders)
@@ -68,6 +65,9 @@ std::string folder_pick_xml() {
     row->SetAttribute("file",
                       (kFolderSortFile + std::to_string(i) + ".xml").c_str());
   }
+
+  add_row(doc, list, "button", std::string(kFolderPickPrefix) + "new",
+          "Add to New Folder", "", "folder_add");
 
   return print_settings_doc(doc);
 }
