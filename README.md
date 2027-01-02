@@ -61,7 +61,7 @@ Everything else is in [features](docs/features.md).
 
 | Console | Firmware |
 | --- | --- |
-| PS4 | 4.73 to 14.05 (Usable 5.xx+) |
+| PS4 | 4.73 to 14.05 |
 | PS5 | Any with a kernel exploit |
 
 Core HEN features such as fake PKG support rely on kstuff on both consoles.
