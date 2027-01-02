@@ -858,10 +858,10 @@ int worker_start(pid_t pid, uint8_t *elf, size_t elf_size) {
   memcpy((void *)context.numbers, worker_numbers, sizeof(worker_numbers));
   memcpy((void *)context.overlay_colors, worker_colors, sizeof(worker_colors));
 
-  if (kernel_dynlib_handle(pid, "libkernel_sys.sprx", &handle) ||
+  if ((kernel_dynlib_handle(pid, "libkernel_sys.sprx", &handle) &&
+       kernel_dynlib_handle(pid, "libkernel.sprx", &handle)) ||
       kernel_dynlib_obj(pid, handle, &module)) {
-    hen_log(ERROR,
-            "[Inject] libkernel_sys.sprx not found in SceShellUI (pid %d)",
+    hen_log(ERROR, "[Inject] No kernel library in SceShellUI (pid %d)",
             (int)pid);
     return -1;
   }

@@ -324,9 +324,11 @@ int sceKernelGetProsperoSystemSwVersion(struct OrbisKernelSwVersion *sw);
 
 int sceKernelGetCpuTemperature(int *out);
 int sceKernelGetSocSensorTemperature(int unk, int *out);
-int sceKernelGetCpuFrequency(void);
+__attribute__((weak)) int sceKernelGetCpuFrequency(void);
 
 #ifdef __ORBIS__
+int sceKernelVirtualQuery(const void *addr, int flags, void *info, size_t size);
+
 __attribute__((weak))
 #endif
 int sceKernelGetCurrentFanDuty(uint16_t *duty, uint64_t *chassis);

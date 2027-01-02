@@ -773,7 +773,7 @@ void sample_overlay(time_t now) {
   write_runtime(next.value[kRuntime],
                 app > 0 && now >= started ? (unsigned long)(now - started) : 0);
 
-  if (options & SHELLUI_OPTION_CPU_FREQ) {
+  if ((options & SHELLUI_OPTION_CPU_FREQ) && sceKernelGetCpuFrequency) {
     uint32_t hz = (uint32_t)sceKernelGetCpuFrequency();
 
     if (hz >= 100000000u && hz <= 4000000000u)

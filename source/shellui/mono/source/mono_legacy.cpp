@@ -22,6 +22,8 @@ along with this program; see the file COPYING. If not, see
 #define MONO_LEGACY_SOURCE
 #include "defs.h"
 #include "funcs.h"
+#include "mono_scan.h"
+#include "sdk_defs.h"
 
 #ifdef __ORBIS__
 
@@ -30,86 +32,72 @@ MONO_OPTIONAL_FUNCTIONS(X)
 #undef X
 
 namespace {
-enum : uintptr_t {
-  kClassGet = 0x1a830,
-  kClassFromType = 0x1b4d0,
-  kClassInit = 0x203b0,
-  kSetupMethods = 0x223e0,
-  kClearLoadError = 0x823d0,
-  kSetupProperties = 0x2e7a0,
-  kDescNew = 0x31640,
-  kDescMatch = 0x317a0,
-  kHandleTarget = 0x3d4c0,
-  kHandleNew = 0x3d560,
-  kHandleFree = 0x3db90,
-  kSignature = 0x83fa0,
-  kClassVtable = 0xc8a20,
-  kSetValue = 0xcc8b0,
-  kFieldObject = 0xccc60,
-  kStaticValue = 0xcd3b0,
-  kObjectNew = 0xcfab0,
-  kArrayNew = 0xd0450,
-  kObjectClass = 0xd06e0,
-  kTypeObject = 0xd7ae0,
-  kCurrentThread = 0x140200,
-  kAotMethod = 0x159230,
-  kRootDomain = 0x2a7ab8,
-  kCorlib = 0x2a7d80,
-  kByteClass = 0x2a7d90,
-};
+constexpr uintptr_t kObjectClass = 0xd06e0, kRootDomain = 0x2a7ab8,
+                    kCorlib = 0x2a7d80, kByteClass = 0x2a7d90;
 
 constexpr size_t kCheckedBytes = 64;
 constexpr struct {
+  MonoFunction function;
   uintptr_t offset;
   uint64_t hash;
 } kFunctions[] = {
-    {kClassGet, 0xf83a889709195333ULL},
-    {kClassFromType, 0x5887b4dfb9cdc916ULL},
-    {kClassInit, 0x34a418f641dba938ULL},
-    {kSetupMethods, 0x042e49777579db5eULL},
-    {kSetupProperties, 0x6a74fe6f10aa45a5ULL},
-    {kDescNew, 0xa4ca62c249544c05ULL},
-    {kDescMatch, 0xd0ae0c943ca62be4ULL},
-    {kHandleTarget, 0xa8613494b7a68232ULL},
-    {kHandleNew, 0xf026be1a0d454006ULL},
-    {kHandleFree, 0x45826229857ac88fULL},
-    {kSignature, 0xbe8cc89869fe44abULL},
-    {kClassVtable, 0x00830c60324e9255ULL},
-    {kSetValue, 0x914c5c59198d7bb0ULL},
-    {kFieldObject, 0x11d4c7c29d93c905ULL},
-    {kStaticValue, 0x56716407b57e5e83ULL},
-    {kObjectNew, 0x7d5157ce76dae456ULL},
-    {kArrayNew, 0xd627e0d8440c1376ULL},
-    {kObjectClass, 0xe5f5d81ed72985a1ULL},
-    {kTypeObject, 0x793b14beb3ca2411ULL},
-    {kCurrentThread, 0xfad5d0c7903fffa9ULL},
-    {kAotMethod, 0x3b244ed10dc2a153ULL},
-    {kClearLoadError, 0x04dfa58f9b67a416ULL},
-    {0x34dd0, 0xd7c80b73c6129ce1ULL},
-    {0x33dd0, 0x42950baa66425b3dULL},
-    {0x33e20, 0x7d4292fcd431c06bULL},
+    {kClassGet, 0x1a830, 0xf83a889709195333ULL},
+    {kClassFromType, 0x1b4d0, 0x5887b4dfb9cdc916ULL},
+    {kClassInit, 0x203b0, 0x34a418f641dba938ULL},
+    {kSetupMethods, 0x223e0, 0x042e49777579db5eULL},
+    {kSetupProperties, 0x2e7a0, 0x6a74fe6f10aa45a5ULL},
+    {kDescNew, 0x31640, 0xa4ca62c249544c05ULL},
+    {kDescMatch, 0x317a0, 0xd0ae0c943ca62be4ULL},
+    {kHandleTarget, 0x3d4c0, 0xa8613494b7a68232ULL},
+    {kHandleNew, 0x3d560, 0xf026be1a0d454006ULL},
+    {kHandleFree, 0x3db90, 0x45826229857ac88fULL},
+    {kSignature, 0x83fa0, 0xbe8cc89869fe44abULL},
+    {kClassVtable, 0xc8a20, 0x00830c60324e9255ULL},
+    {kSetValue, 0xcc8b0, 0x914c5c59198d7bb0ULL},
+    {kFieldObject, 0xccc60, 0x11d4c7c29d93c905ULL},
+    {kStaticValue, 0xcd3b0, 0x56716407b57e5e83ULL},
+    {kObjectNew, 0xcfab0, 0x7d5157ce76dae456ULL},
+    {kArrayNew, 0xd0450, 0xd627e0d8440c1376ULL},
+    {kFunctionCount, kObjectClass, 0xe5f5d81ed72985a1ULL},
+    {kTypeObject, 0xd7ae0, 0x793b14beb3ca2411ULL},
+    {kCurrentThread, 0x140200, 0xfad5d0c7903fffa9ULL},
+    {kAotMethod, 0x159230, 0x3b244ed10dc2a153ULL},
+    {kClearLoadError, 0x823d0, 0x04dfa58f9b67a416ULL},
+    {kFunctionCount, 0x34dd0, 0xd7c80b73c6129ce1ULL},
+    {kFunctionCount, 0x33dd0, 0x42950baa66425b3dULL},
+    {kFunctionCount, 0x33e20, 0x7d4292fcd431c06bULL},
 };
 
 constexpr size_t kClassMinAlign = 0x1b, kClassInstanceSize = 0x1c,
-                 kClassBits = 0x20, kClassParent = 0x28, kClassName = 0x40,
-                 kClassSpace = 0x48, kClassMethodCount = 0x94,
-                 kClassMethods = 0xb0, kClassExtension = 0x108;
+                 kClassBits = 0x20, kClassParent = 0x28, kClassImage = 0x38,
+                 kClassName = 0x40, kClassSpace = 0x48,
+                 kClassMethodCount = 0x94, kClassMethods = 0xb0,
+                 kClassExtension = 0x108;
 constexpr size_t kExtPropertyCount = 0x4, kExtProperties = 0x10;
-constexpr size_t kMethodClass = 0x0, kMethodName = 0x8, kMethodFlags = 0x10,
-                 kMethodImplFlags = 0x12;
 constexpr size_t kFieldName = 0x8, kFieldOffset = 0x18;
 constexpr size_t kTypeAttributes = 0x8;
 constexpr uint8_t kAttributeStatic = 0x10;
 constexpr size_t kPropertyName = 0x8, kPropertyGet = 0x10, kPropertySet = 0x18,
                  kPropertySize = 0x28;
 constexpr size_t kImageTables = 0xc0, kTableSize = 0x10, kTableRows = 0x8;
-constexpr size_t kSignatureParamCount = 0x8, kObjectHeader = 0x10;
+constexpr size_t kSignatureParamCount = 0x8, kSignatureParams = 0x10,
+                 kObjectHeader = 0x10;
 constexpr uint8_t kClassValueType = 0x8;
 constexpr int kTableCount = 0x2d;
 
 enum { kHandleWeak, kHandleWeakTrack, kHandleNormal, kHandlePinned };
 
+struct MethodLayout {
+  size_t klass, name, flags, impl_flags;
+};
+
+constexpr MethodLayout kMethod = {0x0, 0x8, 0x10, 0x12},
+                       kFirstMethod = {0x8, 0x18, 0x0, 0x2};
+
 uintptr_t base;
+uintptr_t functions[kFunctionCount];
+uintptr_t root_domain;
+MethodLayout method_layout = kMethod;
 
 template <typename T> T &at(const void *object, size_t offset) {
   return *reinterpret_cast<T *>(reinterpret_cast<uintptr_t>(object) + offset);
@@ -119,8 +107,9 @@ template <typename T> T global(uintptr_t offset) {
   return *reinterpret_cast<T *>(base + offset);
 }
 
-template <typename R, typename... Args> R call(uintptr_t offset, Args... args) {
-  return reinterpret_cast<R (*)(Args...)>(base + offset)(args...);
+template <typename R, typename... Args>
+R call(MonoFunction function, Args... args) {
+  return reinterpret_cast<R (*)(Args...)>(functions[function])(args...);
 }
 
 MonoClass *legacy_class_get_parent(MonoClass *klass) {
@@ -242,14 +231,14 @@ MonoMethod *legacy_property_get_set_method(MonoProperty *property) {
 }
 
 const char *legacy_method_get_name(MonoMethod *method) {
-  return at<const char *>(method, kMethodName);
+  return at<const char *>(method, method_layout.name);
 }
 
 uint32_t legacy_method_get_flags(MonoMethod *method, uint32_t *iflags) {
   if (iflags)
-    *iflags = at<uint16_t>(method, kMethodImplFlags);
+    *iflags = at<uint16_t>(method, method_layout.impl_flags);
 
-  return at<uint16_t>(method, kMethodFlags);
+  return at<uint16_t>(method, method_layout.flags);
 }
 
 MonoMethodSignature *legacy_method_signature(MonoMethod *method) {
@@ -261,7 +250,7 @@ uint32_t legacy_signature_get_param_count(MonoMethodSignature *signature) {
 }
 
 gpointer legacy_aot_get_method(MonoDomain *domain, MonoMethod *method) {
-  if (!call<int>(kClassInit, at<MonoClass *>(method, kMethodClass)))
+  if (!call<int>(kClassInit, at<MonoClass *>(method, method_layout.klass)))
     return nullptr;
 
   return call<gpointer>(kAotMethod, domain, method);
@@ -372,7 +361,7 @@ MonoClass *legacy_get_byte_class() { return global<MonoClass *>(kByteClass); }
 MonoImage *legacy_get_corlib() { return global<MonoImage *>(kCorlib); }
 
 MonoDomain *legacy_get_root_domain() {
-  return global<MonoDomain *>(kRootDomain);
+  return *reinterpret_cast<MonoDomain **>(root_domain);
 }
 
 void *legacy_image_get_table_info(MonoImage *image, int table) {
@@ -385,7 +374,181 @@ int legacy_table_info_get_rows(const void *table) {
   return at<uint32_t>(table, kTableRows) & 0xffffff;
 }
 
-bool find_legacy_runtime() {
+struct Property {
+  MonoClass *parent;
+  const char *name;
+  MonoMethod *get, *set;
+  Property *next;
+};
+
+static_assert(offsetof(Property, name) == kPropertyName &&
+              offsetof(Property, get) == kPropertyGet &&
+              offsetof(Property, set) == kPropertySet);
+
+Property *properties;
+
+MonoProperty *scanned_class_get_property_from_name(MonoClass *klass,
+                                                   const char *name) {
+  for (; klass; klass = legacy_class_get_parent(klass)) {
+    Property *first = __atomic_load_n(&properties, __ATOMIC_ACQUIRE);
+
+    for (Property *known = first; known; known = known->next)
+      if (known->parent == klass && !strcmp(known->name, name))
+        return reinterpret_cast<MonoProperty *>(known);
+
+    const std::string wanted(name);
+    MonoMethod *get =
+        mono_class_get_method_from_name(klass, ("get_" + wanted).c_str(), -1);
+    MonoMethod *set =
+        mono_class_get_method_from_name(klass, ("set_" + wanted).c_str(), -1);
+
+    if (!get && !set)
+      continue;
+
+    auto *property = new Property{klass, strdup(name), get, set, first};
+
+    while (!__atomic_compare_exchange_n(&properties, &property->next, property,
+                                        false, __ATOMIC_RELEASE,
+                                        __ATOMIC_ACQUIRE))
+      ;
+
+    return reinterpret_cast<MonoProperty *>(property);
+  }
+
+  return nullptr;
+}
+
+struct MethodDesc {
+  std::string name;
+  std::vector<std::string> parameters;
+};
+
+std::string full_type_name(const std::string &name) {
+  static constexpr const char *kAliases[][2] = {
+      {"bool", "System.Boolean"},  {"int", "System.Int32"},
+      {"uint", "System.UInt32"},   {"string", "System.String"},
+      {"object", "System.Object"}, {"byte[]", "System.Byte[]"},
+  };
+
+  for (const auto &alias : kAliases)
+    if (name == alias[0])
+      return alias[1];
+
+  return name;
+}
+
+MonoMethodDesc *scanned_method_desc_new(const char *name, int) {
+  const std::string text(name);
+  const size_t colon = text.rfind(':'), open = text.find('('),
+               close = text.rfind(')');
+
+  if (colon == std::string::npos || open == std::string::npos ||
+      close == std::string::npos || open < colon || close < open)
+    return nullptr;
+
+  auto *desc = new MethodDesc{text.substr(colon + 1, open - colon - 1), {}};
+
+  for (size_t at = open + 1; at < close;) {
+    const size_t end = std::min(text.find(',', at), close);
+
+    desc->parameters.push_back(full_type_name(text.substr(at, end - at)));
+    at = end + 1;
+  }
+
+  return reinterpret_cast<MonoMethodDesc *>(desc);
+}
+
+void scanned_method_desc_free(MonoMethodDesc *desc) {
+  delete reinterpret_cast<MethodDesc *>(desc);
+}
+
+bool desc_matches(const MethodDesc &desc, MonoMethod *method) {
+  const char *name = legacy_method_get_name(method);
+
+  if (!name || desc.name != name)
+    return false;
+
+  MonoMethodSignature *signature = legacy_method_signature(method);
+
+  if (!signature ||
+      legacy_signature_get_param_count(signature) != desc.parameters.size())
+    return false;
+
+  for (size_t i = 0; i < desc.parameters.size(); ++i) {
+    MonoClass *klass = legacy_class_from_mono_type(
+        at<MonoType *>(signature, kSignatureParams + i * sizeof(MonoType *)));
+
+    if (!klass ||
+        desc.parameters[i] != std::string(legacy_class_get_namespace(klass)) +
+                                  "." + legacy_class_get_name(klass))
+      return false;
+  }
+
+  return true;
+}
+
+MonoMethod *scanned_method_desc_search_in_class(MonoMethodDesc *desc,
+                                                MonoClass *klass) {
+  void *iterator = nullptr;
+
+  while (MonoMethod *method = legacy_class_get_methods(klass, &iterator))
+    if (desc_matches(*reinterpret_cast<MethodDesc *>(desc), method))
+      return method;
+
+  return nullptr;
+}
+
+void scanned_field_static_get_value(MonoVTable *, MonoClassField *field,
+                                    void *value) {
+  MonoObject *object =
+      legacy_field_get_value_object(legacy_get_root_domain(), field, nullptr);
+  MonoClass *klass = legacy_class_from_mono_type(mono_field_get_type(field));
+
+  if (!klass || !legacy_class_is_valuetype(klass))
+    *static_cast<MonoObject **>(value) = object;
+  else if (object)
+    memcpy(value, legacy_object_unbox(object),
+           legacy_class_value_size(klass, nullptr));
+}
+
+MonoReflectionType *scanned_type_get_object(MonoDomain *, MonoType *type) {
+  return call<MonoReflectionType *>(kTypeFromHandle, type);
+}
+
+MonoImage *scanned_get_corlib() {
+  static MonoImage *image = nullptr;
+
+  if (!image) {
+    auto *text = reinterpret_cast<MonoObject *>(
+        mono_string_new(legacy_get_root_domain(), ""));
+
+    if (text)
+      image = at<MonoImage *>(mono_object_get_class(text), kClassImage);
+  }
+
+  return image;
+}
+
+MonoClass *scanned_get_byte_class() {
+  static MonoClass *klass = nullptr;
+
+  if (!klass)
+    klass = mono_class_from_name(scanned_get_corlib(), "System", "Byte");
+
+  return klass;
+}
+
+struct Region {
+  uintptr_t start, end;
+  uint8_t unused[0x38];
+};
+
+int find_region(uintptr_t address, Region &region) {
+  return sceKernelVirtualQuery(reinterpret_cast<const void *>(address), 0,
+                               &region, sizeof(region));
+}
+
+bool match_known_runtime() {
   const uintptr_t found =
       reinterpret_cast<uintptr_t>(&mono_object_get_class) - kObjectClass;
 
@@ -393,6 +556,11 @@ bool find_legacy_runtime() {
     return false;
 
   for (const auto &function : kFunctions) {
+    Region region = {};
+
+    if (find_region(found + function.offset, region))
+      return false;
+
     const auto *code =
         reinterpret_cast<const uint8_t *>(found) + function.offset;
     uint64_t hash = 0xcbf29ce484222325ULL;
@@ -400,14 +568,43 @@ bool find_legacy_runtime() {
     for (size_t i = 0; i < kCheckedBytes; ++i)
       hash = (hash ^ code[i]) * 0x100000001b3ULL;
 
-    if (hash != function.hash) {
-      hen_log(ERROR, "[Mono] Unexpected code at runtime offset %#lx",
-              (unsigned long)function.offset);
+    if (hash != function.hash)
       return false;
-    }
   }
 
+  for (const auto &function : kFunctions)
+    if (function.function != kFunctionCount)
+      functions[function.function] = found + function.offset;
+
   base = found;
+  root_domain = base + kRootDomain;
+
+  return true;
+}
+
+bool scan_runtime() {
+  Region region = {};
+  MonoScan scan;
+
+  if (const int result = find_region(
+          reinterpret_cast<uintptr_t>(&mono_object_get_class), region)) {
+    hen_log(ERROR, "[Mono] Could not find the runtime in memory: %s",
+            sce_error(result).c_str());
+    return false;
+  }
+
+  if (!scan_mono_runtime(
+          region.start, region.end - region.start,
+          reinterpret_cast<uintptr_t>(&mono_class_get_method_from_name),
+          scan)) {
+    hen_log(ERROR, "[Mono] Could not find %s in this runtime", scan.missing);
+    return false;
+  }
+
+  memcpy(functions, scan.functions, sizeof(functions));
+  root_domain = scan.root_domain;
+  method_layout = scan.first_method_layout ? kFirstMethod : kMethod;
+  base = region.start;
 
   return true;
 }
@@ -429,7 +626,9 @@ bool mono_runtime_ready() {
     return true;
   }
 
-  if (missing != total || !find_legacy_runtime()) {
+  const bool known = missing == total && match_known_runtime();
+
+  if (!known && (missing != total || !scan_runtime())) {
 #define X(name)                                                                \
   if (!&mono_##name)                                                           \
     hen_log(FAIL, "[Mono] Missing export: mono_" #name);
@@ -441,8 +640,22 @@ bool mono_runtime_ready() {
 #define X(name) mono_call_##name = legacy_##name;
   MONO_OPTIONAL_FUNCTIONS(X)
 #undef X
-  hen_log(INFO, "[Mono] Using the 4.73/4.74 runtime at %#lx",
-          (unsigned long)base);
+
+  if (!known) {
+#define X(name) mono_call_##name = scanned_##name;
+    X(class_get_property_from_name)
+    X(field_static_get_value)
+    X(get_byte_class)
+    X(get_corlib)
+    X(method_desc_free)
+    X(method_desc_new)
+    X(method_desc_search_in_class)
+    X(type_get_object)
+#undef X
+  }
+
+  hen_log(INFO, "[Mono] Using the %s runtime at %#lx",
+          known ? "4.73/4.74" : "old", (unsigned long)base);
 
   return true;
 }

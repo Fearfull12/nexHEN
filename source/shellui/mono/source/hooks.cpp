@@ -205,6 +205,9 @@ static bool queue_toolbox_hooks(MonoImage *corlib) {
       mono_class_from_name(AppSystem_img, appsystem_namespace, "BootHelper");
   auto *boot_method = find_method(boot_class, "BootAndAdd", 3);
 
+  if (!boot_method)
+    boot_method = find_method(boot_class, "BootAndAdd", 2);
+
   boot_and_add = boot_method ? (decltype(boot_and_add))mono_aot_get_method(
                                    Root_Domain, boot_method)
                              : nullptr;
@@ -239,21 +242,28 @@ static bool queue_toolbox_hooks(MonoImage *corlib) {
   ok &= add_feature(AppSystem_img, "Sce.Vsh.ShellUI", "SettingsApplication",
                     "StartSettingsPage", 0, (void *)&start_settings_detour,
                     &start_settings_hook);
-  ok &= add_feature(AppSystem_img, "Sce.Vsh.ShellUI.TopMenu", "TopMenuPlugin",
-                    "GetString", 2, (void *)&top_menu_string_detour,
-                    &topmenu_string_hook);
-  ok &= add_feature(AppSystem_img, "Sce.Vsh.ShellUI.TopMenu", "TopMenuPlugin",
-                    "setImage", 6, (void *)&top_menu_image_detour,
-                    &topmenu_image_hook);
-  ok &= replace_method(AppSystem_img, "Sce.Vsh.ShellUI.TopMenu",
-                       "SystemAreaIconPSPlus", "LaunchPlugin", 0,
-                       (void *)&ps_plus_launch_detour);
 
-  if (!replace_method(AppSystem_img, "Sce.Vsh.ShellUI.TopMenu",
-                      "SystemAreaIconPSPlus", "get_LaunchUrl", 0,
-                      (void *)&ps_plus_launch_url_detour))
-    hen_log(WARN, "[Toolbox] PS Plus launch address unavailable; the shortcut "
-                  "relies on LaunchPlugin");
+  if (mono_class_from_name(AppSystem_img, "Sce.Vsh.ShellUI.TopMenu",
+                           "SystemAreaIconPSPlus")) {
+    ok &= add_feature(AppSystem_img, "Sce.Vsh.ShellUI.TopMenu", "TopMenuPlugin",
+                      "GetString", 2, (void *)&top_menu_string_detour,
+                      &topmenu_string_hook);
+    ok &= add_feature(AppSystem_img, "Sce.Vsh.ShellUI.TopMenu", "TopMenuPlugin",
+                      "setImage", 6, (void *)&top_menu_image_detour,
+                      &topmenu_image_hook);
+    ok &= replace_method(AppSystem_img, "Sce.Vsh.ShellUI.TopMenu",
+                         "SystemAreaIconPSPlus", "LaunchPlugin", 0,
+                         (void *)&ps_plus_launch_detour);
+
+    if (!replace_method(AppSystem_img, "Sce.Vsh.ShellUI.TopMenu",
+                        "SystemAreaIconPSPlus", "get_LaunchUrl", 0,
+                        (void *)&ps_plus_launch_url_detour))
+      hen_log(WARN, "[Toolbox] PS Plus launch address unavailable; the "
+                    "shortcut relies on LaunchPlugin");
+  } else
+    hen_log(WARN, "[Toolbox] No PS Plus tile on this firmware; the toolbox is "
+                  "in Settings only");
+
   ok &= add_feature(AppSystem_img, "Sce.Vsh.ShellUI.Settings.SettingsRoot",
                     "SettingsRootHandler", "OnPress", 2,
                     (void *)&settings_press_detour, &settings_press_hook);

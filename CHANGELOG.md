@@ -49,6 +49,7 @@ Every release of nexHEN, newest first. Each version is split into changes for bo
 #### Firmware support
 
 - 4.73 is supported, and the toolbox works on 4.73 and 4.74. The home screen on those firmwares lacks some of the functions nexHEN uses to change its menus, so nexHEN now looks them up by address and checks their code before using them. ([#210](https://github.com/ItsJokerZz/nexHEN/pull/210))
+- Groundwork for the toolbox below 4.73, not tried on a console yet. On those firmwares nexHEN finds the same functions by what is inside them instead of by address, and leaves the menus alone if it can't find every one. Where the home screen has no PlayStation Plus tile, the toolbox is in **Settings** only.
 
 #### Package installer fixes
 

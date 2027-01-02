@@ -55,10 +55,16 @@ MonoObject *resource_stream_detour(MonoObject *instance, MonoString *name) {
   if (stopping())
     return stock(instance, name);
 
-  const std::string resource = Mono_to_String(name);
+  std::string resource = Mono_to_String(name);
 
-  if (resource == "Sce.Vsh.ShellUI.src.Sce.Vsh.ShellUI.Settings."
-                  "Plugins.nexhen_toolbox.xml") {
+  if (resource.ends_with(
+          ".data.Settings.DebugSettings.data.debug_settings.xml")) {
+    resource.erase(resource.rfind("data."), 5);
+    name = mono_string_new(Root_Domain, resource.c_str());
+  }
+
+  if (resource.ends_with(".Settings.Plugins.nexhen_toolbox.xml") ||
+      resource.ends_with(".data.Settings.nexhen_toolbox.xml")) {
     if (auto *stream = new_mono_xml_from_string(build_toolbox_xml())) {
       return stream;
     }
@@ -102,7 +108,8 @@ MonoObject *resource_stream_detour(MonoObject *instance, MonoString *name) {
     }
   }
 
-  if (resource.ends_with(".Plugins.DebugSettings.data.debug_settings.xml")) {
+  if (resource.ends_with(".Plugins.DebugSettings.data.debug_settings.xml") ||
+      resource.ends_with(".data.Settings.DebugSettings.debug_settings.xml")) {
     const std::string xml =
         stock_debug_xml(stream_to_string(stock(instance, name)));
 
@@ -111,11 +118,8 @@ MonoObject *resource_stream_detour(MonoObject *instance, MonoString *name) {
     }
   }
 
-  static constexpr char root_page[] = ".SettingsRoot.data.settings_root.xml";
-
-  if (resource.size() > sizeof(root_page) - 1 &&
-      !resource.compare(resource.size() - (sizeof(root_page) - 1),
-                        std::string::npos, root_page)) {
+  if (resource.ends_with(".SettingsRoot.data.settings_root.xml") ||
+      resource.ends_with(".data.Settings.settings_root.xml")) {
     const std::string xml =
         settings_root_xml(stream_to_string(stock(instance, name)));
     MonoObject *stream = xml.empty() ? nullptr : new_mono_xml_from_string(xml);
