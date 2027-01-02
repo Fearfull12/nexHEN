@@ -249,7 +249,8 @@ void start_update_check();
 #ifdef __PROSPERO__
 void start_kstuff_update(bool turned_on);
 #endif
-bool apply_update(const char *path, std::string &message);
+bool apply_update(const char *path, std::string &message,
+                  bool allow_older = false);
 
 #ifdef __ORBIS__
 

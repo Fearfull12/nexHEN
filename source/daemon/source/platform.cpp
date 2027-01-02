@@ -228,7 +228,7 @@ bool mount_drives(bool wanted, std::string &message) {
 #endif
 }
 
-bool apply_update(const char *path, std::string &message) {
+bool apply_update(const char *path, std::string &message, bool allow_older) {
 #ifdef __ORBIS__
   if (!config_enabled("services.elfldr")) {
     message = "Enable ELF Loader before updating";
@@ -251,7 +251,9 @@ bool apply_update(const char *path, std::string &message) {
     return false;
   }
 
-  if (compare_release(update, running) <= 0) {
+  const int order = compare_release(update, running);
+
+  if (!order || (order < 0 && !allow_older)) {
     message = "Already up to date (" + release_text(running) + ")";
     return false;
   }

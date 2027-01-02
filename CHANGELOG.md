@@ -28,6 +28,7 @@ Every release of nexHEN, newest first. Each version is split into changes for bo
 #### Toolbox fixes
 
 - The toolbox answers right away after the console wakes from rest mode. Waking closes nexHEN's network connections, and nexHEN kept trying the closed one for a few seconds before it opened a new one. It now opens a new one straight away, and the toolbox's own connection is no longer closed with it. ([#207](https://github.com/ItsJokerZz/nexHEN/pull/207))
+- Picking **RELEASE** in **Update nexHEN** goes back to the latest release when you run a newer nightly. Before, it said nexHEN was already up to date. Automatic updates still only install newer versions.
 
 <br>
 

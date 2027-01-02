@@ -741,6 +741,7 @@ static bool download_update(const std::string &url, const char *path,
 
 static std::atomic<bool> update_running{false};
 static std::string update_source;
+static bool update_to_release = false;
 
 static void *update_thread(void *) {
   std::string url = update_source;
@@ -756,7 +757,7 @@ static void *update_thread(void *) {
 
   if (!downloaded) {
     notify("The update download failed");
-  } else if (!apply_update(UPDATE_FILE ".tmp", message)) {
+  } else if (!apply_update(UPDATE_FILE ".tmp", message, update_to_release)) {
     hen_log(INFO, "[Update] %s", message.c_str());
     notify("%s", message.c_str());
     remove(UPDATE_FILE ".tmp");
@@ -779,7 +780,8 @@ bool start_update(const std::string &url, std::string &message) {
     return false;
   }
 
-  update_source = url.empty() ? UPDATE_URL : url;
+  update_to_release = url.empty();
+  update_source = update_to_release ? UPDATE_URL : url;
 
   pthread_t thread;
 
